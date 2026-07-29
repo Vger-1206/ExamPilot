@@ -445,6 +445,29 @@ body {
   color: var(--danger);
 }
 
+/* ===== 任务专注按钮 ===== */
+.btn-task-focus {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--accent);
+  background: var(--accent-light);
+  color: var(--accent);
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+.btn-task-focus:hover {
+  background: var(--accent);
+  color: white;
+}
+.btn-task-focus:active {
+  transform: scale(0.95);
+}
+
 /* ===== 底部栏 ===== */
 .footer {
   display: flex;

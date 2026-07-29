@@ -1164,14 +1164,15 @@ function render() {
       const detail = task.detail ? '<div class="task-detail">' + escapeHtml(task.detail) + '</div>' : '';
       const notesPreview = task.notes ? '<div class="task-notes-preview">' + escapeHtml(task.notes.substring(0, 50)) + (task.notes.length > 50 ? '...' : '') + '</div>' : '';
       const dur = task.duration ? '<span class="task-duration" title="点击开始计时">' + escapeHtml(task.duration) + '</span>' : '';
+      var focusBtn = task.duration ? '<button class="btn-task-focus" data-id="' + task.id + '" title="专注计时">▶ 专注</button>' : '';
       const editBtn = task.custom ? '<button class="btn-task-action edit" data-id="' + task.id + '" title="编辑">✎</button>' : '';
       const delBtn = task.custom ? '<button class="btn-task-action delete" data-id="' + task.id + '" title="删除">🗑</button>' : '';
-      var noteBtn = '<span class="task-note-toggle" onclick="toggleTaskNote(\'' + task.id + '\')">📝 笔记</span>';
+      var noteBtn = '<span class="task-note-toggle" data-id="' + task.id + '" title="笔记">📝 笔记</span>';
       var noteEditor = '<div class="task-note-editor" id="note-editor-' + task.id + '">' +
         '<textarea rows="2" placeholder="Markdown 笔记（支持 **粗体**、*斜体*、- 列表）">' + escapeHtml(task.notes || '') + '</textarea>' +
         '<div class="form-actions" style="margin-top:6px">' +
-        '<button class="btn-cancel" onclick="toggleTaskNote(\'' + task.id + '\')" style="flex:none;padding:4px 10px;font-size:11px">取消</button>' +
-        '<button class="btn-submit" onclick="saveTaskNote(\'' + task.id + '\')" style="flex:none;padding:4px 10px;font-size:11px">保存</button>' +
+        '<button class="btn-cancel note-cancel" data-id="' + task.id + '" style="flex:none;padding:4px 10px;font-size:11px">取消</button>' +
+        '<button class="btn-submit note-save" data-id="' + task.id + '" style="flex:none;padding:4px 10px;font-size:11px">保存</button>' +
         '</div>' +
         '<div class="task-note-preview">' + renderMarkdown(task.notes || '') + '</div>' +
         '</div>';
@@ -1179,7 +1180,7 @@ function render() {
         '<span class="drag-handle">⠿</span>' +
         '<div class="task-checkbox"></div>' +
         '<div class="task-content"><div class="task-name">' + escapeHtml(task.task) + '</div>' + detail + notesPreview + noteBtn + noteEditor + '</div>' +
-        dur + '<div class="task-actions">' + editBtn + delBtn + '</div></div>';
+        dur + focusBtn + '<div class="task-actions">' + editBtn + delBtn + '</div></div>';
     }
     html += '</div>';
   }
@@ -1472,9 +1473,28 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('taskList').addEventListener('click', function(e) {
     const editBtn = e.target.closest('.btn-task-action.edit');
     const delBtn = e.target.closest('.btn-task-action.delete');
+    const focusBtn = e.target.closest('.btn-task-focus');
+    const noteToggle = e.target.closest('.task-note-toggle');
+    const noteSave = e.target.closest('.note-save');
+    const noteCancel = e.target.closest('.note-cancel');
     const item = e.target.closest('.task-item');
     if (editBtn) { openEditModal(editBtn.dataset.id); return; }
     if (delBtn) { deleteTask(delBtn.dataset.id); return; }
+    if (focusBtn) {
+      var fid = focusBtn.dataset.id;
+      var tasks = tasksData[formatDate(currentDate)];
+      if (!tasks) return;
+      for (var fi = 0; fi < tasks.length; fi++) {
+        if (tasks[fi].id === fid) {
+          startTimer(tasks[fi].task, tasks[fi].duration || '30min');
+          return;
+        }
+      }
+      return;
+    }
+    if (noteToggle) { toggleTaskNote(noteToggle.dataset.id); return; }
+    if (noteCancel) { toggleTaskNote(noteCancel.dataset.id); return; }
+    if (noteSave) { saveTaskNote(noteSave.dataset.id); return; }
     if (item && !e.target.closest('.task-actions')) { toggleTask(item.dataset.id); }
   });
   document.getElementById('modalClose').addEventListener('click', closeModal);
