@@ -1282,3 +1282,299 @@ textarea.setting-input {
     margin-bottom: 8px;
   }
 }
+
+/* ========================================
+   Theme: 护眼绿色
+   ======================================== */
+[data-theme="green"] {
+  --bg-primary: #f0f7e8;
+  --bg-secondary: #e6f0da;
+  --bg-hover: #dce8ce;
+  --text-primary: #2d4a1e;
+  --text-secondary: #4a7c32;
+  --text-muted: #6b9c52;
+  --accent: #4a9e2f;
+  --accent-light: #d8f0c8;
+  --accent-dark: #3a8a22;
+  --border: #c8dcb0;
+  --success: #2e8b57;
+}
+
+/* ========================================
+   Theme: 深夜蓝调
+   ======================================== */
+[data-theme="blue"] {
+  --bg-primary: #1a1a2e;
+  --bg-secondary: #16213e;
+  --bg-hover: #0f3460;
+  --text-primary: #e0e6f0;
+  --text-secondary: #a0b0c8;
+  --text-muted: #6a7a94;
+  --accent: #4a8fe7;
+  --accent-light: #1a2a4e;
+  --accent-dark: #3a7ad0;
+  --border: #2a3a54;
+  --success: #4ecdc4;
+  --shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+/* ========================================
+   Focus Mode (全屏专注)
+   ======================================== */
+.focus-mode .app {
+  max-width: none;
+  justify-content: center;
+  align-items: center;
+  height: 100dvh;
+  padding: 20px;
+}
+.focus-mode .header,
+.focus-mode .quick-bar,
+.focus-mode .progress-section,
+.focus-mode .task-list,
+.focus-mode .footer {
+  display: none;
+}
+.focus-mode .timer-bar {
+  position: static;
+  transform: none;
+  width: 100%;
+  max-width: 400px;
+  padding: 30px 20px;
+  flex-direction: column;
+  gap: 20px;
+  text-align: center;
+  border-radius: var(--radius);
+  border-width: 2px;
+}
+.focus-mode .timer-info {
+  flex-direction: column;
+  gap: 16px;
+}
+.focus-mode .timer-task-name {
+  font-size: 18px;
+  max-width: none;
+  white-space: normal;
+}
+.focus-mode .timer-display {
+  font-size: 64px;
+  letter-spacing: 4px;
+}
+.focus-mode .timer-actions {
+  justify-content: center;
+  gap: 16px;
+}
+.focus-mode .btn-timer {
+  width: 48px;
+  height: 48px;
+  font-size: 20px;
+}
+.focus-mode #timerFullscreen {
+  display: none;
+}
+
+/* ========================================
+   Tabs (计时器弹窗)
+   ======================================== */
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  background: var(--bg-secondary);
+  border-radius: var(--radius-sm);
+  padding: 3px;
+}
+.tab {
+  flex: 1;
+  padding: 8px;
+  border: none;
+  background: transparent;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.tab.active {
+  background: var(--bg-primary);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+
+/* ========================================
+   Timer Input Row
+   ======================================== */
+.timer-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.timer-input {
+  width: 60px;
+  padding: 8px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+  outline: none;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+.timer-input:focus {
+  border-color: var(--accent);
+}
+.timer-input-label {
+  font-size: 14px;
+  color: var(--text-muted);
+  margin-right: 8px;
+}
+
+/* ========================================
+   Pomodoro
+   ======================================== */
+.pomodoro-info {
+  text-align: center;
+  padding: 16px;
+  background: var(--bg-secondary);
+  border-radius: var(--radius-sm);
+  margin-bottom: 12px;
+}
+.pomodoro-cycle-info {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.pomodoro-count {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.pomodoro-phase {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-top: 8px;
+}
+
+/* ========================================
+   Drag & Drop (任务拖拽)
+   ======================================== */
+.task-item.dragging {
+  opacity: 0.4;
+  transform: scale(0.95);
+}
+.task-item.drag-over {
+  border-top: 2px solid var(--accent);
+}
+.task-item.drag-over-before {
+  border-top: 2px solid var(--accent);
+}
+.task-item .drag-handle {
+  cursor: grab;
+  color: var(--text-muted);
+  font-size: 14px;
+  padding: 0 4px;
+  user-select: none;
+  touch-action: none;
+}
+.task-item .drag-handle:active {
+  cursor: grabbing;
+}
+
+/* ========================================
+   Markdown Notes (任务笔记)
+   ======================================== */
+.task-note-toggle {
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: pointer;
+  margin-top: 4px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.task-note-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+.task-note-editor {
+  margin-top: 8px;
+  padding: 8px;
+  background: var(--bg-secondary);
+  border-radius: var(--radius-sm);
+  display: none;
+}
+.task-note-editor.open {
+  display: block;
+}
+.task-note-editor textarea {
+  width: 100%;
+  min-height: 60px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: inherit;
+  resize: vertical;
+  outline: none;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+.task-note-editor textarea:focus {
+  border-color: var(--accent);
+}
+.task-note-preview {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  margin-top: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.task-note-preview strong { font-weight: 600; color: var(--text-primary); }
+.task-note-preview em { font-style: italic; }
+.task-note-preview code {
+  background: var(--bg-hover);
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-family: monospace;
+}
+.task-note-preview ul, .task-note-preview ol { padding-left: 16px; margin: 4px 0; }
+.task-note-preview h4 { font-size: 13px; margin: 6px 0 2px; color: var(--text-primary); }
+
+/* ========================================
+   Charts (统计图表)
+   ======================================== */
+.chart-container {
+  margin: 12px 0;
+}
+.chart-container canvas {
+  width: 100% !important;
+  height: auto !important;
+  max-height: 180px;
+}
+.chart-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+.stats-summary-row {
+  display: flex;
+  justify-content: space-around;
+  padding: 12px 0;
+  gap: 8px;
+}
+.stats-summary-item {
+  text-align: center;
+}
+.stats-summary-item .stats-card-value {
+  font-size: 20px;
+}
+.stats-summary-item .stats-card-label {
+  font-size: 11px;
+}

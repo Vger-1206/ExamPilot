@@ -42,6 +42,7 @@
         <span class="timer-display" id="timerDisplay">00:00</span>
       </div>
       <div class="timer-actions">
+        <button class="btn-timer" id="timerFullscreen" title="专注全屏">⛶</button>
         <button class="btn-timer" id="timerPause" title="暂停/继续">⏸</button>
         <button class="btn-timer" id="timerStop" title="停止">⏹</button>
       </div>
@@ -52,6 +53,7 @@
     <footer class="footer">
       <button class="btn-add" id="addTaskBtn" title="添加任务">+ 新建任务</button>
       <div class="footer-right">
+        <button class="btn-settings" id="timerBtn" title="计时器">⏱</button>
         <button class="btn-settings" id="settingsBtn" title="设置">⚙</button>
         <div class="stats" id="stats"></div>
       </div>
@@ -72,6 +74,27 @@
             <div class="setting-desc">自定义窗口标题名称</div>
           </div>
           <input type="text" id="settingAppName" class="setting-input" placeholder="考公任务清单">
+        </div>
+        <div class="setting-item column">
+          <div class="setting-label">
+            <div class="setting-title">主题皮肤</div>
+            <div class="setting-desc">选择界面主题配色</div>
+          </div>
+          <div class="plan-actions">
+            <select id="settingTheme" class="setting-select" style="flex:1">
+              <option value="default">默认浅色</option>
+              <option value="green">护眼绿色</option>
+              <option value="blue">深夜蓝调</option>
+            </select>
+            <input type="color" id="settingThemeColor" class="setting-date" value="#4361ee" title="自定义主色">
+          </div>
+        </div>
+        <div class="setting-item column">
+          <div class="setting-label">
+            <div class="setting-title">学习提醒</div>
+            <div class="setting-desc">设置提醒时间（用逗号分隔，如 08:00,14:00,20:00）</div>
+          </div>
+          <input type="text" id="settingReminders" class="setting-input" placeholder="08:00,14:00,20:00">
         </div>
         <div class="setting-item desktop-only">
           <div class="setting-label">
@@ -242,6 +265,54 @@
         <div class="import-preview" id="importPreview" style="display:none">
           <div class="import-preview-title">解析结果预览</div>
           <div id="importPreviewContent"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 自定义计时器弹窗 ===== -->
+  <div class="modal-overlay" id="timerModalOverlay">
+    <div class="modal modal-settings">
+      <div class="modal-header">
+        <h3 id="timerModalTitle">自定义计时</h3>
+        <button class="btn-icon" id="timerModalClose">✕</button>
+      </div>
+      <div class="settings-body">
+        <div class="tabs" id="timerTabs">
+          <button class="tab active" data-tab="custom">⏱ 计时</button>
+          <button class="tab" data-tab="pomodoro">🍅 番茄钟</button>
+        </div>
+        <div id="timerTabCustom">
+          <div class="form-group">
+            <label>专注时长</label>
+            <div class="timer-input-row">
+              <input type="number" id="timerHours" class="timer-input" value="0" min="0" max="23"> <span class="timer-input-label">时</span>
+              <input type="number" id="timerMinutes" class="timer-input" value="25" min="0" max="59"> <span class="timer-input-label">分</span>
+              <input type="number" id="timerSeconds" class="timer-input" value="0" min="0" max="59"> <span class="timer-input-label">秒</span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>任务名称（选填）</label>
+            <input type="text" id="timerCustomTask" class="setting-input" placeholder="例如：言语理解刷题">
+          </div>
+          <button class="btn-submit" id="timerStartBtn" style="width:100%">开始计时</button>
+        </div>
+        <div id="timerTabPomodoro" style="display:none">
+          <div class="pomodoro-info">
+            <div class="pomodoro-cycle-info" id="pomodoroCycleInfo">
+              <span class="pomodoro-count" id="pomodoroCount">0</span> / 4 个番茄
+            </div>
+            <div class="pomodoro-phase" id="pomodoroPhase">准备开始</div>
+          </div>
+          <div class="form-group">
+            <label>专注时长（分钟）</label>
+            <input type="number" id="pomodoroFocus" class="setting-input" value="25" min="1" max="120">
+          </div>
+          <div class="form-group">
+            <label>休息时长（分钟）</label>
+            <input type="number" id="pomodoroBreak" class="setting-input" value="5" min="1" max="30">
+          </div>
+          <button class="btn-submit" id="pomodoroStartBtn" style="width:100%">开始专注</button>
         </div>
       </div>
     </div>

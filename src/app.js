@@ -31,6 +31,28 @@ function tauriInvoke(cmd, args) {
   });
 }
 
+// 在系统浏览器中打开外部链接（修复手机/平板点击链接无反应）
+function openExternal(url) {
+  if (!url) return;
+  if (window.__TAURI_INTERNALS__) {
+    window.__TAURI_INTERNALS__.invoke('plugin:shell|open', { path: url }).catch(function(err) {
+      console.warn('shell open failed, fallback:', err);
+      window.open(url, '_blank');
+    });
+  } else {
+    window.open(url, '_blank');
+  }
+}
+
+// 全局拦截 target=_blank 链接，通过系统浏览器打开
+document.addEventListener('click', function(e) {
+  var link = e.target.closest('a[target="_blank"]');
+  if (link) {
+    e.preventDefault();
+    openExternal(link.href);
+  }
+}, false);
+
 function formatDate(date) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -75,7 +97,10 @@ let settings = {
   appName: '考公任务清单',
   peopleDailyUrl: 'https://paper.people.com.cn/rmrb/pc/layout/202607/20/node_01.html',
   banyuetanUrl: 'http://www.banyuetan.org/',
-  xuexiUrl: 'https://www.xuexi.cn/'
+  xuexiUrl: 'https://www.xuexi.cn/',
+  theme: 'default',
+  themeColor: '#4361ee',
+  reminders: []
 };
 
 // ===== 状态 =====
@@ -195,14 +220,23 @@ function openStatsModal() {
     html += '</div>';
   }
 
+  // 专注时长统计
+  html += '<div class="stats-section-title">专注时长</div>';
+  html += '<div id="focusChartContainer"></div>';
+
   content.innerHTML = html;
   overlay.classList.add('active');
+
+  // 渲染图表（DOM 刚插入，需要等一帧）
+  setTimeout(function() {
+    renderFocusCharts(document.getElementById('focusChartContainer'));
+  }, 50);
 }
 
 function closeStatsModal() {
   document.getElementById('statsOverlay').classList.remove('active');
 }
-let timerState = { running: false, seconds: 0, taskName: '', intervalId: null };
+let timerState = { running: false, totalSeconds: 0, seconds: 0, taskName: '', intervalId: null, startedAt: null, mode: 'custom', phase: 'focus', sessionCount: 0 };
 
 function parseDuration(str) {
   if (!str) return 0;
@@ -224,41 +258,94 @@ function formatTimerDisplay(totalSeconds) {
   return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
 }
 
+// 从任务名称推断所属模块
+function inferModule(taskName) {
+  var knownModules = ['言语理解','判断推理','资料分析','数量关系','申论','常识/时政','复盘'];
+  for (var i = 0; i < knownModules.length; i++) {
+    if (taskName.indexOf(knownModules[i]) >= 0) return knownModules[i];
+  }
+  return '专注';
+}
+
+// 点击任务时长触发计时（绝对时间模式，锁屏后继续）
 function startTimer(taskName, durationStr) {
   if (timerState.intervalId) clearInterval(timerState.intervalId);
-  const seconds = parseDuration(durationStr);
+  var seconds = parseDuration(durationStr);
   if (seconds <= 0) { showToast('无法解析时长', 'error'); return; }
-  timerState = { running: true, seconds: seconds, taskName: taskName, intervalId: null };
+  startTimerDirect(taskName, seconds);
+}
+
+function startTimerDirect(taskName, totalSeconds) {
+  if (timerState.intervalId) clearInterval(timerState.intervalId);
+  timerState = {
+    running: true,
+    totalSeconds: totalSeconds,
+    seconds: totalSeconds,
+    taskName: taskName,
+    startedAt: Date.now(),
+    intervalId: null,
+    mode: 'custom',
+    phase: 'focus',
+    sessionCount: timerState.sessionCount || 0
+  };
   document.getElementById('timerBar').style.display = '';
   document.getElementById('timerTaskName').textContent = taskName;
-  document.getElementById('timerDisplay').textContent = formatTimerDisplay(seconds);
+  document.getElementById('timerDisplay').textContent = formatTimerDisplay(totalSeconds);
   document.getElementById('timerPause').textContent = '⏸';
+  // 请求通知权限
+  if ('Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission();
+  }
   timerState.intervalId = setInterval(timerTick, 1000);
 }
 
 function timerTick() {
   if (!timerState.running) return;
-  timerState.seconds--;
-  document.getElementById('timerDisplay').textContent = formatTimerDisplay(timerState.seconds);
-  if (timerState.seconds <= 0) {
+  // 用绝对时间差计算剩余时间——锁屏/后台后回来仍然准确
+  var elapsed = Math.floor((Date.now() - timerState.startedAt) / 1000);
+  var remaining = timerState.totalSeconds - elapsed;
+  if (remaining < 0) remaining = 0;
+  timerState.seconds = remaining;
+  document.getElementById('timerDisplay').textContent = formatTimerDisplay(remaining);
+  if (remaining <= 0) {
     clearInterval(timerState.intervalId);
     timerState.intervalId = null;
     timerState.running = false;
-    document.getElementById('timerPause').textContent = '▶';
-    showToast('计时结束！', 'success');
-    // 播放提示音
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.frequency.value = 800;
-      gain.gain.value = 0.3;
-      osc.start();
-      setTimeout(function() { osc.stop(); ctx.close(); }, 500);
-    } catch (e) {}
+    onTimerComplete();
   }
+}
+
+function onTimerComplete() {
+  var taskName = timerState.taskName || '任务';
+  // 音效
+  try {
+    var ctx = new (window.AudioContext || window.webkitAudioContext)();
+    var osc = ctx.createOscillator();
+    var gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.frequency.value = 800; gain.gain.value = 0.3;
+    osc.start(); setTimeout(function() { osc.stop(); ctx.close(); }, 500);
+  } catch (e) {}
+  // 系统通知
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try { new Notification('计时结束 - 考公任务清单', { body: taskName + ' 已完成！' }); } catch(e) {}
+  }
+  // 记录专注日志
+  logFocusSession(taskName, timerState.totalSeconds || 0);
+  // 番茄钟循环
+  if (timerState.mode === 'pomodoro') {
+    var sessionCount = (timerState.sessionCount || 0) + 1;
+    timerState.sessionCount = sessionCount;
+    var breakMin = parseInt(document.getElementById('pomodoroBreak').value) || 5;
+    document.getElementById('pomodoroCount').textContent = sessionCount;
+    if (confirm('🍅 番茄 ' + sessionCount + ' 完成！休息 ' + breakMin + ' 分钟？')) {
+      startTimerDirect('☕ 休息 (' + breakMin + 'min)', breakMin * 60);
+      timerState.mode = 'pomodoro';
+      timerState.phase = 'break';
+      return;
+    }
+  }
+  showToast('计时结束！', 'success');
 }
 
 function toggleTimerPause() {
@@ -271,7 +358,309 @@ function stopTimer() {
   if (timerState.intervalId) clearInterval(timerState.intervalId);
   timerState = { running: false, seconds: 0, taskName: '', intervalId: null };
   document.getElementById('timerBar').style.display = 'none';
+  document.documentElement.classList.remove('focus-mode');
 }
+
+// 专注全屏模式
+function toggleFocusMode() {
+  document.documentElement.classList.toggle('focus-mode');
+}
+
+// ===== 计时器弹窗 =====
+function openTimerModal() {
+  document.getElementById('timerModalOverlay').classList.add('active');
+  document.getElementById('timerModalTitle').textContent = '⏱ 计时器';
+  // 默认选中自定义标签
+  document.querySelectorAll('#timerTabs .tab').forEach(function(t) { t.classList.remove('active'); });
+  document.querySelector('#timerTabs .tab[data-tab="custom"]').classList.add('active');
+  document.getElementById('timerTabCustom').style.display = '';
+  document.getElementById('timerTabPomodoro').style.display = 'none';
+}
+function closeTimerModal() {
+  document.getElementById('timerModalOverlay').classList.remove('active');
+}
+function startCustomTimer() {
+  var h = parseInt(document.getElementById('timerHours').value) || 0;
+  var m = parseInt(document.getElementById('timerMinutes').value) || 0;
+  var s = parseInt(document.getElementById('timerSeconds').value) || 0;
+  var total = h * 3600 + m * 60 + s;
+  if (total <= 0) { showToast('请设置计时时长', 'error'); return; }
+  var taskName = document.getElementById('timerCustomTask').value.trim() || '自定义计时';
+  startTimerDirect(taskName, total);
+  closeTimerModal();
+}
+function startPomodoro() {
+  var focusMin = parseInt(document.getElementById('pomodoroFocus').value) || 25;
+  var breakMin = parseInt(document.getElementById('pomodoroBreak').value) || 5;
+  startTimerDirect('🍅 专注 (' + focusMin + 'min)', focusMin * 60);
+  timerState.mode = 'pomodoro';
+  timerState.phase = 'focus';
+  closeTimerModal();
+}
+
+// ===== 专注日志（学习时长统计） =====
+function loadFocusLog() { try { var s = localStorage.getItem('exam_planner_focus_log'); if (s) return JSON.parse(s); } catch(e) {} return []; }
+function saveFocusLog(log) { localStorage.setItem('exam_planner_focus_log', JSON.stringify(log)); }
+function logFocusSession(taskName, seconds) {
+  var log = loadFocusLog();
+  var today = formatDate(new Date());
+  var module = '专注';
+  // 从任务名推断模块
+  var knownModules = ['言语理解','判断推理','资料分析','数量关系','申论','常识/时政','复盘'];
+  for (var i = 0; i < knownModules.length; i++) {
+    if (taskName.indexOf(knownModules[i]) >= 0) { module = knownModules[i]; break; }
+  }
+  log.push({ date: today, taskName: taskName, seconds: seconds, module: module, ts: Date.now() });
+  saveFocusLog(log);
+}
+
+// ===== 学习时长统计图表 =====
+function renderFocusCharts(container) {
+  var log = loadFocusLog();
+  var today = formatDate(new Date());
+  // 今日统计
+  var todaySeconds = 0;
+  var weekSeconds = 0;
+  var weekData = {};
+  var moduleData = {};
+  var now = new Date();
+  for (var i = 0; i < log.length; i++) {
+    var entry = log[i];
+    if (entry.date === today) todaySeconds += entry.seconds;
+    var diff = Math.floor((now.getTime() - new Date(entry.date).getTime()) / (1000 * 60 * 60 * 24));
+    if (diff >= 0 && diff < 7) {
+      weekSeconds += entry.seconds;
+      weekData[entry.date] = (weekData[entry.date] || 0) + entry.seconds;
+      moduleData[entry.module] = (moduleData[entry.module] || 0) + entry.seconds;
+    }
+  }
+  var html = '';
+  // 摘要
+  html += '<div class="stats-summary-row">';
+  html += '<div class="stats-summary-item"><div class="stats-card-value">' + Math.round(todaySeconds / 60) + '</div><div class="stats-card-label">今日专注(分钟)</div></div>';
+  html += '<div class="stats-summary-item"><div class="stats-card-value">' + Math.round(weekSeconds / 60) + '</div><div class="stats-card-label">本周专注(分钟)</div></div>';
+  html += '<div class="stats-summary-item"><div class="stats-card-value">' + Object.keys(weekData).length + '</div><div class="stats-card-label">学习天数</div></div>';
+  html += '</div>';
+  // 近7天柱状图
+  html += '<div class="chart-title">近7天专注时长（分钟）</div>';
+  html += '<div class="chart-container"><canvas id="weekChart" height="120"></canvas></div>';
+  container.innerHTML = html;
+  // 画柱状图
+  var canvas = document.getElementById('weekChart');
+  if (!canvas) return;
+  var ctx = canvas.getContext('2d');
+  var dpr = window.devicePixelRatio || 1;
+  var rect = canvas.parentElement.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = 120 * dpr;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = '120px';
+  ctx.scale(dpr, dpr);
+  var w = rect.width, h = 120;
+  // 生成近7天日期
+  var days = [];
+  for (var i = 6; i >= 0; i--) {
+    var d = new Date(now); d.setDate(d.getDate() - i);
+    days.push(formatDate(d));
+  }
+  var maxVal = 1;
+  var values = days.map(function(d) { var v = Math.round((weekData[d] || 0) / 60); if (v > maxVal) maxVal = v; return v; });
+  if (maxVal < 10) maxVal = 10;
+  var barW = (w - 20) / days.length - 6;
+  ctx.font = '10px sans-serif';
+  ctx.textAlign = 'center';
+  for (var i = 0; i < days.length; i++) {
+    var x = 10 + i * ((w - 20) / days.length);
+    var barH = (values[i] / maxVal) * (h - 30);
+    ctx.fillStyle = '#4361ee';
+    ctx.beginPath();
+    ctx.roundRect(x, h - 20 - barH, barW, barH, 3);
+    ctx.fill();
+    ctx.fillStyle = '#6c757d';
+    ctx.fillText(days[i].slice(5), x + barW / 2, h - 4);
+    if (values[i] > 0) {
+      ctx.fillStyle = '#1a1a2e';
+      ctx.font = '9px sans-serif';
+      ctx.fillText(values[i], x + barW / 2, h - 24 - barH);
+      ctx.font = '10px sans-serif';
+    }
+  }
+  // 模块分布
+  html = '<div class="chart-title" style="margin-top:16px">本周各模块专注分布</div>';
+  html += '<div class="chart-container"><canvas id="moduleChart" height="120"></canvas></div>';
+  container.insertAdjacentHTML('beforeend', html);
+  var canvas2 = document.getElementById('moduleChart');
+  if (!canvas2) return;
+  var ctx2 = canvas2.getContext('2d');
+  var rect2 = canvas2.parentElement.getBoundingClientRect();
+  canvas2.width = rect2.width * dpr;
+  canvas2.height = 120 * dpr;
+  canvas2.style.width = rect2.width + 'px';
+  canvas2.style.height = '120px';
+  ctx2.scale(dpr, dpr);
+  var w2 = rect2.width, h2 = 120;
+  var modules = Object.keys(moduleData).sort();
+  var totalMin = modules.reduce(function(sum, m) { return sum + Math.round(moduleData[m] / 60); }, 0);
+  if (totalMin === 0) totalMin = 1;
+  var colors = ['#4361ee','#2ec4b6','#e63946','#f4a261','#264653','#e9c46a','#a855f7'];
+  var x = 10;
+  ctx2.font = '10px sans-serif';
+  ctx2.textAlign = 'center';
+  for (var i = 0; i < modules.length; i++) {
+    var pct = Math.round(moduleData[modules[i]] / 60 / totalMin * 100);
+    var segW = Math.max(20, (w2 - 20) * (moduleData[modules[i]] / 60 / totalMin));
+    if (i === modules.length - 1) segW = w2 - 20 - x + 10;
+    ctx2.fillStyle = colors[i % colors.length];
+    ctx2.beginPath();
+    ctx2.roundRect(x, 10, segW, 16, 3);
+    ctx2.fill();
+    ctx2.fillStyle = '#fff';
+    ctx2.font = '9px sans-serif';
+    if (segW > 30) ctx2.fillText(Math.round(moduleData[modules[i]] / 60) + 'min', x + segW / 2, 22);
+    ctx2.fillStyle = '#6c757d';
+    ctx2.font = '10px sans-serif';
+    ctx2.fillText(modules[i].substring(0, 4), x + segW / 2, 44);
+    ctx2.font = '9px sans-serif';
+    x += segW + 2;
+  }
+}
+
+// ===== 任务拖拽排序 =====
+function setupDragDrop() {
+  var list = document.getElementById('taskList');
+  if (!list) return;
+  var draggedItem = null;
+  // 触摸支持
+  var longPressTimer = null;
+  list.addEventListener('touchstart', function(e) {
+    var item = e.target.closest('.task-item');
+    if (!item) return;
+    longPressTimer = setTimeout(function() {
+      draggedItem = item;
+      item.classList.add('dragging');
+      item.style.opacity = '0.5';
+    }, 400);
+  }, { passive: true });
+  list.addEventListener('touchmove', function(e) {
+    if (!draggedItem) { clearTimeout(longPressTimer); return; }
+    e.preventDefault();
+    var touch = e.touches[0];
+    var target = document.elementFromPoint(touch.clientX, touch.clientY);
+    var dropItem = target ? target.closest('.task-item') : null;
+    if (dropItem && dropItem !== draggedItem) {
+      var rect = dropItem.getBoundingClientRect();
+      var midY = rect.top + rect.height / 2;
+      if (touch.clientY < midY) {
+        dropItem.parentNode.insertBefore(draggedItem, dropItem);
+      } else {
+        dropItem.parentNode.insertBefore(draggedItem, dropItem.nextSibling);
+      }
+    }
+  }, { passive: false });
+  list.addEventListener('touchend', function(e) {
+    clearTimeout(longPressTimer);
+    if (draggedItem) {
+      draggedItem.classList.remove('dragging');
+      draggedItem.style.opacity = '';
+      saveTaskOrder();
+      draggedItem = null;
+    }
+  });
+  // 鼠标拖拽
+  list.addEventListener('mousedown', function(e) {
+    var handle = e.target.closest('.drag-handle, .task-name, .task-detail');
+    if (!handle) return;
+    var item = e.target.closest('.task-item');
+    if (!item) return;
+    draggedItem = item;
+    item.classList.add('dragging');
+  });
+  document.addEventListener('mousemove', function(e) {
+    if (!draggedItem) return;
+    var target = document.elementFromPoint(e.clientX, e.clientY);
+    var dropItem = target ? target.closest('.task-item') : null;
+    if (dropItem && dropItem !== draggedItem) {
+      var rect = dropItem.getBoundingClientRect();
+      var midY = rect.top + rect.height / 2;
+      if (e.clientY < midY) {
+        dropItem.parentNode.insertBefore(draggedItem, dropItem);
+      } else {
+        dropItem.parentNode.insertBefore(draggedItem, dropItem.nextSibling);
+      }
+    }
+  });
+  document.addEventListener('mouseup', function() {
+    if (draggedItem) {
+      draggedItem.classList.remove('dragging');
+      saveTaskOrder();
+      draggedItem = null;
+    }
+  });
+}
+function saveTaskOrder() {
+  var list = document.getElementById('taskList');
+  var items = list.querySelectorAll('.task-item');
+  var dateStr = formatDate(currentDate);
+  var tasks = tasksData[dateStr];
+  if (!tasks) return;
+  var ordered = [];
+  items.forEach(function(item) {
+    var id = item.dataset.id;
+    for (var i = 0; i < tasks.length; i++) {
+      if (tasks[i].id === id) { ordered.push(tasks[i]); break; }
+    }
+  });
+  // 补上没拖拽到的
+  tasks.forEach(function(t) {
+    if (ordered.indexOf(t) < 0) ordered.push(t);
+  });
+  tasksData[dateStr] = ordered;
+  saveTasks();
+}
+
+// ===== Markdown 任务笔记 =====
+function toggleTaskNote(id) {
+  var editor = document.getElementById('note-editor-' + id);
+  if (editor) {
+    editor.classList.toggle('open');
+    if (editor.classList.contains('open')) editor.querySelector('textarea').focus();
+  }
+}
+function saveTaskNote(id) {
+  var editor = document.getElementById('note-editor-' + id);
+  if (!editor) return;
+  var textarea = editor.querySelector('textarea');
+  var preview = editor.querySelector('.task-note-preview');
+  var tasks = tasksData[formatDate(currentDate)];
+  if (!tasks) return;
+  for (var i = 0; i < tasks.length; i++) {
+    if (tasks[i].id === id) {
+      tasks[i].notes = textarea.value;
+      break;
+    }
+  }
+  saveTasks();
+  // 更新预览
+  preview.innerHTML = renderMarkdown(textarea.value);
+  showToast('笔记已保存', 'success');
+}
+function renderMarkdown(text) {
+  if (!text) return '<span style="color:var(--text-muted)">暂无笔记</span>';
+  var html = escapeHtml(text);
+  // 粗体
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  // 斜体
+  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  // 行内代码
+  html = html.replace(/`(.+?)`/g, '<code>$1</code>');
+  // 无序列表
+  html = html.replace(/^[\s]*[-*][\s]+(.+)$/gm, '<li>$1</li>');
+  html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
+  html = html.replace(/\n/g, '<br>');
+  return html;
+}
+// 在渲染任务列表时添加拖拽把手和笔记按钮
+// 此功能集成在 render() 函数中
 
 // ===== 学习计划持久化 =====
 function loadPlan() { try { const s = localStorage.getItem('exam_planner_plan'); if (s) studyPlan = JSON.parse(s); } catch (e) { studyPlan = null; showToast('学习计划数据加载失败', 'error'); } }
@@ -689,7 +1078,20 @@ function render() {
       const dur = task.duration ? '<span class="task-duration" title="点击开始计时">' + escapeHtml(task.duration) + '</span>' : '';
       const editBtn = task.custom ? '<button class="btn-task-action edit" data-id="' + task.id + '" title="编辑">✎</button>' : '';
       const delBtn = task.custom ? '<button class="btn-task-action delete" data-id="' + task.id + '" title="删除">🗑</button>' : '';
-      html += '<div class="task-item' + cls + '" data-id="' + task.id + '"><div class="task-checkbox"></div><div class="task-content"><div class="task-name">' + escapeHtml(task.task) + '</div>' + detail + notesPreview + '</div>' + dur + '<div class="task-actions">' + editBtn + delBtn + '</div></div>';
+      var noteBtn = '<span class="task-note-toggle" onclick="toggleTaskNote(\'' + task.id + '\')">📝 笔记</span>';
+      var noteEditor = '<div class="task-note-editor" id="note-editor-' + task.id + '">' +
+        '<textarea rows="2" placeholder="Markdown 笔记（支持 **粗体**、*斜体*、- 列表）">' + escapeHtml(task.notes || '') + '</textarea>' +
+        '<div class="form-actions" style="margin-top:6px">' +
+        '<button class="btn-cancel" onclick="toggleTaskNote(\'' + task.id + '\')" style="flex:none;padding:4px 10px;font-size:11px">取消</button>' +
+        '<button class="btn-submit" onclick="saveTaskNote(\'' + task.id + '\')" style="flex:none;padding:4px 10px;font-size:11px">保存</button>' +
+        '</div>' +
+        '<div class="task-note-preview">' + renderMarkdown(task.notes || '') + '</div>' +
+        '</div>';
+      html += '<div class="task-item' + cls + '" data-id="' + task.id + '">' +
+        '<span class="drag-handle">⠿</span>' +
+        '<div class="task-checkbox"></div>' +
+        '<div class="task-content"><div class="task-name">' + escapeHtml(task.task) + '</div>' + detail + notesPreview + noteBtn + noteEditor + '</div>' +
+        dur + '<div class="task-actions">' + editBtn + delBtn + '</div></div>';
     }
     html += '</div>';
   }
@@ -708,6 +1110,25 @@ function handleSubmit(e) { e.preventDefault(); const name = document.getElementB
 
 function loadSettings() { try { const s = localStorage.getItem('exam_planner_settings'); if (s) { const p = JSON.parse(s); for (const k in p) { if (p.hasOwnProperty(k)) settings[k] = p[k]; } } } catch (e) { showToast('设置数据加载失败', 'error'); } }
 function saveSettings() { localStorage.setItem('exam_planner_settings', JSON.stringify(settings)); }
+function applyTheme() {
+  var root = document.documentElement;
+  var theme = settings.theme || 'default';
+  root.removeAttribute('data-theme');
+  if (theme === 'green') {
+    root.setAttribute('data-theme', 'green');
+  } else if (theme === 'blue') {
+    root.setAttribute('data-theme', 'blue');
+  }
+  // 自定义主色
+  if (settings.themeColor) {
+    root.style.setProperty('--accent', settings.themeColor);
+    root.style.setProperty('--accent-dark', settings.themeColor + 'cc');
+  } else {
+    root.style.removeProperty('--accent');
+    root.style.removeProperty('--accent-dark');
+  }
+}
+
 function renderSettings() {
   document.getElementById('settingAutoStart').checked = settings.autoStart;
   document.getElementById('settingAlwaysOnTop').checked = settings.alwaysOnTop;
@@ -718,6 +1139,11 @@ function renderSettings() {
   document.getElementById('settingPeopleDailyUrl').value = settings.peopleDailyUrl;
   document.getElementById('settingBanyuetanUrl').value = settings.banyuetanUrl;
   document.getElementById('settingXuexiUrl').value = settings.xuexiUrl;
+  document.getElementById('settingTheme').value = settings.theme || 'default';
+  document.getElementById('settingThemeColor').value = settings.themeColor || '#4361ee';
+  // 提醒设置
+  var remindersStr = (settings.reminders || []).join(',');
+  document.getElementById('settingReminders').value = remindersStr;
   updateLinks();
 }
 function openSettings() { renderSettings(); document.getElementById('settingsOverlay').classList.add('active'); }
@@ -746,6 +1172,12 @@ function handleSettingChange(e) {
     case 'settingPeopleDailyUrl': settings.peopleDailyUrl = value; break;
     case 'settingBanyuetanUrl': settings.banyuetanUrl = value; break;
     case 'settingXuexiUrl': settings.xuexiUrl = value; break;
+    case 'settingTheme': settings.theme = value; applyTheme(); showToast('主题已切换'); break;
+    case 'settingThemeColor': settings.themeColor = value; applyTheme(); break;
+    case 'settingReminders':
+      settings.reminders = value ? value.split(',').map(function(s) { return s.trim(); }).filter(Boolean) : [];
+      showToast('提醒时间已设置');
+      break;
   }
   saveSettings();
   updateLinks();
@@ -946,6 +1378,7 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('nextDay').addEventListener('click', function() { navigateDate(1); });
 
   document.getElementById('addTaskBtn').addEventListener('click', openAddModal);
+  document.getElementById('timerBtn').addEventListener('click', openTimerModal);
 
   // 事件委托：任务列表点击
   document.getElementById('taskList').addEventListener('click', function(e) {
@@ -985,6 +1418,25 @@ document.addEventListener('DOMContentLoaded', function() {
   // 计时器按钮
   document.getElementById('timerPause').addEventListener('click', toggleTimerPause);
   document.getElementById('timerStop').addEventListener('click', stopTimer);
+  document.getElementById('timerFullscreen').addEventListener('click', toggleFocusMode);
+
+  // 计时器弹窗
+  document.getElementById('timerModalClose').addEventListener('click', closeTimerModal);
+  document.getElementById('timerModalOverlay').addEventListener('click', function(e) { if (e.target === e.currentTarget) closeTimerModal(); });
+  document.getElementById('timerStartBtn').addEventListener('click', startCustomTimer);
+  document.getElementById('pomodoroStartBtn').addEventListener('click', startPomodoro);
+  // Tab 切换
+  document.getElementById('timerTabs').addEventListener('click', function(e) {
+    var tab = e.target.closest('.tab');
+    if (!tab) return;
+    document.querySelectorAll('#timerTabs .tab').forEach(function(t) { t.classList.remove('active'); });
+    tab.classList.add('active');
+    document.getElementById('timerTabCustom').style.display = tab.dataset.tab === 'custom' ? '' : 'none';
+    document.getElementById('timerTabPomodoro').style.display = tab.dataset.tab === 'pomodoro' ? '' : 'none';
+  });
+
+  // 拖拽排序
+  setupDragDrop();
 
   // 任务列表事件委托（增加计时器支持）
   document.getElementById('taskList').addEventListener('click', function(e) {
@@ -1021,7 +1473,39 @@ document.addEventListener('DOMContentLoaded', function() {
   render();
   updateLinks();
   updatePlanStatus();
+  applyTheme();
   document.title = settings.appName;
   tauriInvoke('plugin:window|set_title', { value: settings.appName });
   tauriInvoke('plugin:window|set_always_on_top', { value: settings.alwaysOnTop });
+
+  // 学习提醒定时器
+  setInterval(function checkReminders() {
+    if (!settings.reminders || settings.reminders.length === 0) return;
+    var now = new Date();
+    var timeStr = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    if (settings.reminders.indexOf(timeStr) >= 0 && !checkReminders._fired) {
+      checkReminders._fired = {};
+    }
+    if (checkReminders._fired) {
+      for (var i = 0; i < settings.reminders.length; i++) {
+        if (settings.reminders[i] === timeStr && !checkReminders._fired[timeStr]) {
+          checkReminders._fired[timeStr] = true;
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification('学习提醒', { body: '到学习时间了！加油！' });
+          }
+          showToast('⏰ 学习时间到！', 'success');
+        }
+      }
+    }
+  }, 30000);
+  // 每分钟清理过期的 fired 标记
+  setInterval(function() {
+    if (window.checkReminders && window.checkReminders._fired) {
+      var now = new Date();
+      var currentMinute = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      for (var t in checkReminders._fired) {
+        if (t !== currentMinute) delete checkReminders._fired[t];
+      }
+    }
+  }, 60000);
 });
