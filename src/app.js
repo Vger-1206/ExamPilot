@@ -5,6 +5,23 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
+function isMobile() {
+  return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+}
+
+// 移动端检测并添加 CSS 类
+if (isMobile()) {
+  document.documentElement.classList.add('is-mobile');
+}
+
+// 安全调用 Tauri 命令（移动端部分命令不可用）
+function tauriInvoke(cmd, args) {
+  if (!window.__TAURI_INTERNALS__) return Promise.resolve();
+  return window.__TAURI_INTERNALS__.invoke(cmd, args).catch(function(err) {
+    console.warn('Tauri command failed (expected on mobile):', cmd, err);
+  });
+}
+
 function formatDate(date) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -703,10 +720,10 @@ function handleSettingChange(e) {
     case 'settingAutoStart': settings.autoStart = value; showToast(value ? '已开启开机自启动' : '已关闭开机自启动'); break;
     case 'settingAlwaysOnTop':
       settings.alwaysOnTop = value;
-      if (window.__TAURI_INTERNALS__) {
-        window.__TAURI_INTERNALS__.invoke('plugin:window|set_always_on_top', { value: value });
+      tauriInvoke('plugin:window|set_always_on_top', { value: value });
+      if (!isMobile()) {
+        showToast(value ? '已开启窗口置顶' : '已关闭窗口置顶');
       }
-      showToast(value ? '已开启窗口置顶' : '已关闭窗口置顶');
       break;
     case 'settingStartDate': settings.startDate = value; tasksData = {}; localStorage.removeItem('exam_planner_tasks'); showToast('开始日期已更新'); break;
     case 'settingExamDate': settings.examDate = value; showToast(value ? '考试日期已设置' : '考试日期已清除'); break;
@@ -714,9 +731,7 @@ function handleSettingChange(e) {
     case 'settingAppName':
       settings.appName = value || '考公任务清单';
       document.title = settings.appName;
-      if (window.__TAURI_INTERNALS__) {
-        window.__TAURI_INTERNALS__.invoke('plugin:window|set_title', { value: settings.appName });
-      }
+      tauriInvoke('plugin:window|set_title', { value: settings.appName });
       showToast('标题已更新');
       break;
     case 'settingPeopleDailyUrl': settings.peopleDailyUrl = value; break;
@@ -998,8 +1013,6 @@ document.addEventListener('DOMContentLoaded', function() {
   updateLinks();
   updatePlanStatus();
   document.title = settings.appName;
-  if (window.__TAURI_INTERNALS__) {
-    window.__TAURI_INTERNALS__.invoke('plugin:window|set_title', { value: settings.appName });
-    window.__TAURI_INTERNALS__.invoke('plugin:window|set_always_on_top', { value: settings.alwaysOnTop });
-  }
+  tauriInvoke('plugin:window|set_title', { value: settings.appName });
+  tauriInvoke('plugin:window|set_always_on_top', { value: settings.alwaysOnTop });
 });
