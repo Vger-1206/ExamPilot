@@ -32,13 +32,28 @@ $stepStart = Get-Date
 $rustTarget = "aarch64-linux-android"
 $srcLib = "$projectRoot\src-tauri\target\$rustTarget\debug\libexam_planner_lib.so"
 
-if (-not (Test-Path $srcLib)) {
-    Info "Rust library not found, compiling..."
+# Check if frontend files are newer than the .so (forces Rust rebuild to embed new frontend)
+$needRebuild = -not (Test-Path $srcLib)
+if (-not $needRebuild) {
+    $soTime = (Get-Item $srcLib).LastWriteTime
+    $frontendFiles = Get-ChildItem -Path "$projectRoot\src" -Recurse -File
+    foreach ($f in $frontendFiles) {
+        if ($f.LastWriteTime -gt $soTime) {
+            $needRebuild = $true
+            Info "Frontend changed: $($f.Name) (newer than .so), forcing Rust rebuild"
+            Remove-Item $srcLib -Force
+            break
+        }
+    }
+}
+
+if ($needRebuild) {
+    Info "Compiling Rust library (embeds latest frontend)..."
     Push-Location "$projectRoot\src-tauri"
     cargo build --target $rustTarget 2>&1 | ForEach-Object { Write-Host "   $_" -ForegroundColor $cDim }
     Pop-Location
 } else {
-    Info "Rust library already compiled, skipped"
+    Info "Rust library and frontend are up to date, skipping"
 }
 
 Write-Host "   elapsed: " -NoNewline -ForegroundColor $cDim
