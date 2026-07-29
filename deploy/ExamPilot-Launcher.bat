@@ -1,60 +1,57 @@
 @echo off
 setlocal enabledelayedexpansion
+title ExamPilot
 
-title ExamPilot 考公任务清单
-chcp 65001 >nul
+if not exist "%~dp0ExamPilot-Portable.exe" (
+    echo [ExamPilot] ERROR: ExamPilot-Portable.exe not found!
+    pause
+    exit /b 1
+)
 
-echo ========================================
-echo   ExamPilot 考公任务清单 - 便携版
-echo ========================================
-echo.
-
-REM === Step 1: 检测 WebView2 Runtime ===
+REM === Check WebView2 Runtime (multiple registry locations) ===
+set "WV2_INSTALLED=0"
 reg query "HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8209-3AC13256F91F}" /v pv >nul 2>nul
-if %errorlevel% equ 0 (
-    goto :launch
-)
-
+if %errorlevel% equ 0 set "WV2_INSTALLED=1"
 reg query "HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8209-3AC13256F91F}" /v pv >nul 2>nul
-if %errorlevel% equ 0 (
-    goto :launch
-)
+if %errorlevel% equ 0 set "WV2_INSTALLED=1"
+REM Check if Edge is installed (includes WebView2)
+if exist "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" set "WV2_INSTALLED=1"
+if exist "C:\Program Files\Microsoft\Edge\Application\msedge.exe" set "WV2_INSTALLED=1"
 
-REM === Step 2: 自动安装 WebView2 ===
-echo [ExamPilot] WebView2 Runtime 未检测到，正在自动安装...
-echo.
-echo   (仅首次运行需要，约 5-10 秒)
-echo.
+if "%WV2_INSTALLED%"=="1" goto :launch
 
-if exist "%~dp0WebView2Setup.exe" (
-    set "WV2_PATH=%~dp0WebView2Setup.exe"
-) else (
-    echo [ExamPilot] 正在下载 WebView2 安装程序...
-    set "WV2_PATH=%TEMP%\WebView2Setup.exe"
-    powershell -Command "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile '%TEMP%\WebView2Setup.exe' -UseBasicParsing } catch { exit 1 }" 2>nul
+REM === WebView2 not found, auto-install ===
+echo [ExamPilot] WebView2 Runtime not detected.
+
+REM Try bundled installer first
+set "WV2=%~dp0WebView2Setup.exe"
+if not exist "!WV2!" (
+    echo [ExamPilot] Downloading WebView2 installer (may take a moment)...
+    set "WV2=%TEMP%\WebView2Setup.exe"
+    powershell -Command "$p=[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; (New-Object Net.WebClient).DownloadFile('https://go.microsoft.com/fwlink/p/?LinkId=2124703','%TEMP%\WebView2Setup.exe')" >nul 2>&1
     if !errorlevel! neq 0 (
-        echo [ExamPilot] 下载失败，请手动安装 WebView2:
-        echo    https://go.microsoft.com/fwlink/p/?LinkId=2124703
-        echo.
-        pause
-        exit /b 1
+        REM Fallback: try curl
+        curl.exe -sL -o "%TEMP%\WebView2Setup.exe" "https://go.microsoft.com/fwlink/p/?LinkId=2124703" >nul 2>&1
     )
 )
 
-echo [ExamPilot] 正在安装，请稍候...
-"!WV2_PATH!" /install /silent /norestart >nul 2>&1
-if %errorlevel% neq 0 (
-    echo [ExamPilot] 安装可能需要管理员权限，尝试以管理员身份运行...
-    echo.
-    echo   请在弹出的窗口中点击"是(Y)"
-    echo.
-    powershell -Command "Start-Process '!WV2_PATH!' -ArgumentList '/install /silent /norestart' -Verb RunAs -Wait"
+if not exist "!WV2!" (
+    echo [ExamPilot] Download failed. Please install WebView2 manually:
+    echo    Step 1: Open https://go.microsoft.com/fwlink/p/?LinkId=2124703
+    echo    Step 2: Run the downloaded file
+    echo    Step 3: Restart ExamPilot-Launcher.bat
+    pause
+    exit /b 1
 )
 
-echo [ExamPilot] WebView2 安装完成！
+echo [ExamPilot] Installing WebView2 (may request admin rights)...
+"!WV2!" /install /silent /norestart >nul 2>&1
+if %errorlevel% neq 0 (
+    powershell -Command "Start-Process '!WV2!' -ArgumentList '/install /silent /norestart' -Verb RunAs -Wait" >nul 2>&1
+)
+echo [ExamPilot] WebView2 installed! Starting app...
 
-REM === Step 3: 启动应用 ===
+REM === Launch ===
 :launch
-echo [ExamPilot] 正在启动应用...
 start "" "%~dp0ExamPilot-Portable.exe"
 exit /b 0
