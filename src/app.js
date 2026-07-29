@@ -525,78 +525,166 @@ function renderFocusCharts(container) {
   }
 }
 
-// ===== 任务拖拽排序 =====
+// ===== 任务拖拽排序（优化版） =====
 function setupDragDrop() {
   var list = document.getElementById('taskList');
   if (!list) return;
+
   var draggedItem = null;
-  // 触摸支持
-  var longPressTimer = null;
-  list.addEventListener('touchstart', function(e) {
-    var item = e.target.closest('.task-item');
-    if (!item) return;
-    longPressTimer = setTimeout(function() {
-      draggedItem = item;
-      item.classList.add('dragging');
-      item.style.opacity = '0.5';
-    }, 400);
-  }, { passive: true });
-  list.addEventListener('touchmove', function(e) {
-    if (!draggedItem) { clearTimeout(longPressTimer); return; }
-    e.preventDefault();
-    var touch = e.touches[0];
-    var target = document.elementFromPoint(touch.clientX, touch.clientY);
-    var dropItem = target ? target.closest('.task-item') : null;
-    if (dropItem && dropItem !== draggedItem) {
-      var rect = dropItem.getBoundingClientRect();
-      var midY = rect.top + rect.height / 2;
-      if (touch.clientY < midY) {
-        dropItem.parentNode.insertBefore(draggedItem, dropItem);
-      } else {
-        dropItem.parentNode.insertBefore(draggedItem, dropItem.nextSibling);
-      }
-    }
-  }, { passive: false });
-  list.addEventListener('touchend', function(e) {
-    clearTimeout(longPressTimer);
-    if (draggedItem) {
-      draggedItem.classList.remove('dragging');
-      draggedItem.style.opacity = '';
-      saveTaskOrder();
-      draggedItem = null;
-    }
-  });
-  // 鼠标拖拽
-  list.addEventListener('mousedown', function(e) {
-    var handle = e.target.closest('.drag-handle, .task-name, .task-detail');
+  var ghost = null;
+  var dropLine = null;
+  var dragData = { startY: 0, startX: 0, moved: false };
+
+  function createDropLine() {
+    var line = document.createElement('div');
+    line.className = 'drag-drop-line';
+    return line;
+  }
+
+  function onDragStart(e, isTouch) {
+    var handle = e.target.closest('.drag-handle');
     if (!handle) return;
     var item = e.target.closest('.task-item');
     if (!item) return;
+    e.preventDefault();
     draggedItem = item;
-    item.classList.add('dragging');
-  });
-  document.addEventListener('mousemove', function(e) {
-    if (!draggedItem) return;
-    var target = document.elementFromPoint(e.clientX, e.clientY);
-    var dropItem = target ? target.closest('.task-item') : null;
-    if (dropItem && dropItem !== draggedItem) {
-      var rect = dropItem.getBoundingClientRect();
-      var midY = rect.top + rect.height / 2;
-      if (e.clientY < midY) {
-        dropItem.parentNode.insertBefore(draggedItem, dropItem);
+    var rect = item.getBoundingClientRect();
+    dragData.startY = isTouch ? e.touches[0].clientY : e.clientY;
+    dragData.startX = isTouch ? e.touches[0].clientX : e.clientX;
+    dragData.moved = false;
+
+    // Ghost element
+    ghost = item.cloneNode(true);
+    ghost.className = item.className + ' drag-ghost';
+    ghost.style.position = 'fixed';
+    ghost.style.width = rect.width + 'px';
+    ghost.style.top = rect.top + 'px';
+    ghost.style.left = rect.left + 'px';
+    ghost.style.pointerEvents = 'none';
+    ghost.style.zIndex = '9999';
+    ghost.style.opacity = '0.85';
+    ghost.style.transform = 'scale(1.02) rotate(1deg)';
+    ghost.style.boxShadow = '0 8px 24px rgba(0,0,0,0.15)';
+    ghost.style.transition = 'none';
+    document.body.appendChild(ghost);
+
+    // Original becomes transparent
+    item.style.opacity = '0.2';
+    item.style.transition = 'opacity 0.15s';
+
+    // Drop line
+    dropLine = createDropLine();
+    item.parentNode.insertBefore(dropLine, item);
+
+    // Mark as dragging
+    item.classList.add('is-dragging');
+  }
+
+  function onDragMove(e, isTouch) {
+    if (!draggedItem || !ghost) return;
+    e.preventDefault();
+    var cx = isTouch ? e.touches[0].clientX : e.clientX;
+    var cy = isTouch ? e.touches[0].clientY : e.clientY;
+    dragData.moved = true;
+
+    // Move ghost
+    ghost.style.top = (cy - 20) + 'px';
+    ghost.style.left = (cx - 40) + 'px';
+
+    // Find drop position
+    var allItems = draggedItem.parentNode.querySelectorAll('.task-item');
+    var closestItem = null;
+    var closestDist = Infinity;
+    var insertBefore = true;
+
+    allItems.forEach(function(item) {
+      if (item === draggedItem) return;
+      var r = item.getBoundingClientRect();
+      var midY = r.top + r.height / 2;
+      var dist = Math.abs(cy - midY);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestItem = item;
+        insertBefore = cy < midY;
+      }
+    });
+
+    // Move drop line
+    if (closestItem && dropLine) {
+      if (insertBefore) {
+        closestItem.parentNode.insertBefore(dropLine, closestItem);
       } else {
-        dropItem.parentNode.insertBefore(draggedItem, dropItem.nextSibling);
+        closestItem.parentNode.insertBefore(dropLine, closestItem.nextSibling);
       }
     }
+    // Scroll container if near edge
+    var listRect = list.getBoundingClientRect();
+    var scrollThreshold = 30;
+    if (cy - listRect.top < scrollThreshold) {
+      list.scrollTop -= 5;
+    } else if (listRect.bottom - cy < scrollThreshold) {
+      list.scrollTop += 5;
+    }
+  }
+
+  function onDragEnd() {
+    if (!draggedItem) return;
+    // Remove ghost
+    if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+    ghost = null;
+
+    // Move dragged item to drop line position
+    if (dropLine && dropLine.parentNode) {
+      if (dragData.moved) {
+        dropLine.parentNode.insertBefore(draggedItem, dropLine);
+        // Update data
+        saveTaskOrder();
+        // Re-render to refresh visual state
+        render();
+      }
+      dropLine.parentNode.removeChild(dropLine);
+    }
+    dropLine = null;
+
+    // Restore original
+    draggedItem.style.opacity = '';
+    draggedItem.style.transition = '';
+    draggedItem.classList.remove('is-dragging');
+    draggedItem = null;
+    dragData.moved = false;
+  }
+
+  // === Touch support ===
+  list.addEventListener('touchstart', function(e) {
+    if (e.target.closest('.drag-handle')) {
+      onDragStart(e, true);
+    }
+  }, { passive: false });
+
+  document.addEventListener('touchmove', function(e) {
+    if (draggedItem) onDragMove(e, true);
+  }, { passive: false });
+
+  document.addEventListener('touchend', function(e) {
+    if (draggedItem) onDragEnd();
   });
-  document.addEventListener('mouseup', function() {
-    if (draggedItem) {
-      draggedItem.classList.remove('dragging');
-      saveTaskOrder();
-      draggedItem = null;
+
+  // === Mouse support ===
+  list.addEventListener('mousedown', function(e) {
+    if (e.target.closest('.drag-handle')) {
+      onDragStart(e, false);
     }
   });
+
+  document.addEventListener('mousemove', function(e) {
+    if (draggedItem) onDragMove(e, false);
+  });
+
+  document.addEventListener('mouseup', function() {
+    if (draggedItem) onDragEnd();
+  });
 }
+
 function saveTaskOrder() {
   var list = document.getElementById('taskList');
   var items = list.querySelectorAll('.task-item');
@@ -610,7 +698,7 @@ function saveTaskOrder() {
       if (tasks[i].id === id) { ordered.push(tasks[i]); break; }
     }
   });
-  // 补上没拖拽到的
+  // Add any tasks not found in DOM
   tasks.forEach(function(t) {
     if (ordered.indexOf(t) < 0) ordered.push(t);
   });
