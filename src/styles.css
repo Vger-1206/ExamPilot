@@ -1548,10 +1548,14 @@ textarea.setting-input {
   cursor: pointer;
   margin-top: 4px;
   padding: 2px 6px;
+  border: none;
+  background: none;
   border-radius: 3px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  font-family: inherit;
+  line-height: inherit;
 }
 .task-note-toggle:hover {
   background: var(--bg-hover);

@@ -1167,7 +1167,7 @@ function render() {
       var focusBtn = task.duration ? '<button class="btn-task-focus" data-id="' + task.id + '" title="专注计时">▶ 专注</button>' : '';
       const editBtn = task.custom ? '<button class="btn-task-action edit" data-id="' + task.id + '" title="编辑">✎</button>' : '';
       const delBtn = task.custom ? '<button class="btn-task-action delete" data-id="' + task.id + '" title="删除">🗑</button>' : '';
-      var noteBtn = '<span class="task-note-toggle" data-id="' + task.id + '" title="笔记">📝 笔记</span>';
+      var noteBtn = '<button class="task-note-toggle" data-id="' + task.id + '" title="笔记">📝 笔记</button>';
       var noteEditor = '<div class="task-note-editor" id="note-editor-' + task.id + '">' +
         '<textarea rows="2" placeholder="Markdown 笔记（支持 **粗体**、*斜体*、- 列表）">' + escapeHtml(task.notes || '') + '</textarea>' +
         '<div class="form-actions" style="margin-top:6px">' +
@@ -1478,8 +1478,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const noteSave = e.target.closest('.note-save');
     const noteCancel = e.target.closest('.note-cancel');
     const item = e.target.closest('.task-item');
-    if (editBtn) { openEditModal(editBtn.dataset.id); return; }
-    if (delBtn) { deleteTask(delBtn.dataset.id); return; }
+    if (editBtn) { openEditModal(editBtn.dataset.id); e.stopPropagation(); return; }
+    if (delBtn) { deleteTask(delBtn.dataset.id); e.stopPropagation(); return; }
     if (focusBtn) {
       var fid = focusBtn.dataset.id;
       var tasks = tasksData[formatDate(currentDate)];
@@ -1487,15 +1487,22 @@ document.addEventListener('DOMContentLoaded', function() {
       for (var fi = 0; fi < tasks.length; fi++) {
         if (tasks[fi].id === fid) {
           startTimer(tasks[fi].task, tasks[fi].duration || '30min');
-          return;
+          e.stopPropagation(); return;
         }
       }
-      return;
+      e.stopPropagation(); return;
     }
-    if (noteToggle) { toggleTaskNote(noteToggle.dataset.id); return; }
-    if (noteCancel) { toggleTaskNote(noteCancel.dataset.id); return; }
-    if (noteSave) { saveTaskNote(noteSave.dataset.id); return; }
-    if (item && !e.target.closest('.task-actions')) { toggleTask(item.dataset.id); }
+    if (noteToggle) { e.stopPropagation(); toggleTaskNote(noteToggle.dataset.id); return; }
+    if (noteCancel) { e.stopPropagation(); toggleTaskNote(noteCancel.dataset.id); return; }
+    if (noteSave) { e.stopPropagation(); saveTaskNote(noteSave.dataset.id); return; }
+    // If the note editor is open on this task, clicking outside should close it, not toggle
+    if (item) {
+      var openEditor = item.querySelector('.task-note-editor.open');
+      if (openEditor) {
+        return;
+      }
+    }
+    if (item && !e.target.closest('.task-actions') && !e.target.closest('.task-duration') && !e.target.closest('.btn-task-focus')) { toggleTask(item.dataset.id); }
   });
   document.getElementById('modalClose').addEventListener('click', closeModal);
   document.getElementById('modalCancel').addEventListener('click', closeModal);

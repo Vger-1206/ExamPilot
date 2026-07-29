@@ -445,6 +445,29 @@ body {
   color: var(--danger);
 }
 
+/* ===== 任务专注按钮 ===== */
+.btn-task-focus {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--accent);
+  background: var(--accent-light);
+  color: var(--accent);
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+.btn-task-focus:hover {
+  background: var(--accent);
+  color: white;
+}
+.btn-task-focus:active {
+  transform: scale(0.95);
+}
+
 /* ===== 底部栏 ===== */
 .footer {
   display: flex;
@@ -1458,18 +1481,8 @@ textarea.setting-input {
 }
 
 /* ========================================
-   Drag & Drop (任务拖拽)
+   Drag & Drop (任务拖拽 - 优化版)
    ======================================== */
-.task-item.dragging {
-  opacity: 0.4;
-  transform: scale(0.95);
-}
-.task-item.drag-over {
-  border-top: 2px solid var(--accent);
-}
-.task-item.drag-over-before {
-  border-top: 2px solid var(--accent);
-}
 .task-item .drag-handle {
   cursor: grab;
   color: var(--text-muted);
@@ -1477,9 +1490,53 @@ textarea.setting-input {
   padding: 0 4px;
   user-select: none;
   touch-action: none;
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-top: 1px;
 }
 .task-item .drag-handle:active {
   cursor: grabbing;
+}
+.task-item.is-dragging {
+  opacity: 0.2;
+}
+.drag-ghost {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0.85;
+  transform: scale(1.02) rotate(1deg);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+  background: var(--bg-primary);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 90vw;
+}
+.drag-ghost .drag-handle { display: none; }
+.drag-ghost .task-actions { display: none !important; }
+.drag-ghost .task-note-toggle { display: none; }
+.drag-ghost .task-note-editor { display: none !important; }
+.drag-ghost .task-checkbox {
+  width: 18px; height: 18px;
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.drag-ghost .task-content { flex: 1; min-width: 0; }
+.drag-ghost .task-name {
+  font-size: 13px; font-weight: 500;
+  color: var(--text-primary);
+}
+.drag-drop-line {
+  height: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+  margin: 0 4px;
+  pointer-events: none;
+  transition: none;
 }
 
 /* ========================================
@@ -1491,10 +1548,14 @@ textarea.setting-input {
   cursor: pointer;
   margin-top: 4px;
   padding: 2px 6px;
+  border: none;
+  background: none;
   border-radius: 3px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  font-family: inherit;
+  line-height: inherit;
 }
 .task-note-toggle:hover {
   background: var(--bg-hover);
