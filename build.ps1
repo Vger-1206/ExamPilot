@@ -49,9 +49,11 @@ if (-not $needRebuild) {
 
 if ($needRebuild) {
     Info "Compiling Rust library (embeds latest frontend)..."
+    $env:TAURI_DEV = "false"
     Push-Location "$projectRoot\src-tauri"
     cargo build --target $rustTarget 2>&1 | ForEach-Object { Write-Host "   $_" -ForegroundColor $cDim }
     Pop-Location
+    Remove-Item "env:TAURI_DEV" -ErrorAction SilentlyContinue
 } else {
     Info "Rust library and frontend are up to date, skipping"
 }
