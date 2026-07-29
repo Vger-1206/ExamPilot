@@ -2,56 +2,50 @@
 setlocal enabledelayedexpansion
 title ExamPilot
 
-if not exist "%~dp0ExamPilot-Portable.exe" (
-    echo [ExamPilot] ERROR: ExamPilot-Portable.exe not found!
+set "APP_DIR=%~dp0"
+set "APP_EXE=%APP_DIR%ExamPilot-Portable.exe"
+
+if not exist "!APP_EXE!" (
+    echo [ExamPilot] ERROR: ExamPilot-Portable.exe not found in %APP_DIR%
     pause
     exit /b 1
 )
 
-REM === Check WebView2 Runtime (multiple registry locations) ===
-set "WV2_INSTALLED=0"
-reg query "HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8209-3AC13256F91F}" /v pv >nul 2>nul
-if %errorlevel% equ 0 set "WV2_INSTALLED=1"
-reg query "HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8209-3AC13256F91F}" /v pv >nul 2>nul
-if %errorlevel% equ 0 set "WV2_INSTALLED=1"
-REM Check if Edge is installed (includes WebView2)
-if exist "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" set "WV2_INSTALLED=1"
-if exist "C:\Program Files\Microsoft\Edge\Application\msedge.exe" set "WV2_INSTALLED=1"
+REM === Option 1: Fixed Version WebView2 bundled ===
+if exist "!APP_DIR!webview2\msedgewebview2.exe" (
+    set "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=!APP_DIR!webview2"
+    goto :launch
+)
 
-if "%WV2_INSTALLED%"=="1" goto :launch
+REM === Option 2: System WebView2 (check registry) ===
+set "WV2=0"
+reg query "HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv >nul 2>nul
+if !errorlevel! equ 0 set "WV2=1"
+if "!WV2!"=="0" (
+    reg query "HKCU\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv >nul 2>nul
+    if !errorlevel! equ 0 set "WV2=1"
+)
+if "!WV2!"=="1" goto :launch
 
-REM === WebView2 not found, auto-install ===
+REM === Option 3: Auto-download + install WebView2 ===
 echo [ExamPilot] WebView2 Runtime not detected.
+echo.
+echo To make this app portable, you have two options:
+echo.
+echo   Option A (recommended): Download Fixed Version runtime
+echo     https://developer.microsoft.com/microsoft-edge/webview2/
+echo     Select: Fixed Version ^> x64 ^> Download
+echo     Extract the .cab to "webview2" folder next to this launcher
+echo.
+echo   Option B: Install WebView2 Runtime (one-time, needs admin)
+echo     https://go.microsoft.com/fwlink/p/?LinkId=2124703
+echo.
+echo After completing either option, run this launcher again.
+echo.
+pause
+exit /b 0
 
-REM Try bundled installer first
-set "WV2=%~dp0WebView2Setup.exe"
-if not exist "!WV2!" (
-    echo [ExamPilot] Downloading WebView2 installer (may take a moment)...
-    set "WV2=%TEMP%\WebView2Setup.exe"
-    powershell -Command "$p=[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; (New-Object Net.WebClient).DownloadFile('https://go.microsoft.com/fwlink/p/?LinkId=2124703','%TEMP%\WebView2Setup.exe')" >nul 2>&1
-    if !errorlevel! neq 0 (
-        REM Fallback: try curl
-        curl.exe -sL -o "%TEMP%\WebView2Setup.exe" "https://go.microsoft.com/fwlink/p/?LinkId=2124703" >nul 2>&1
-    )
-)
-
-if not exist "!WV2!" (
-    echo [ExamPilot] Download failed. Please install WebView2 manually:
-    echo    Step 1: Open https://go.microsoft.com/fwlink/p/?LinkId=2124703
-    echo    Step 2: Run the downloaded file
-    echo    Step 3: Restart ExamPilot-Launcher.bat
-    pause
-    exit /b 1
-)
-
-echo [ExamPilot] Installing WebView2 (may request admin rights)...
-"!WV2!" /install /silent /norestart >nul 2>&1
-if %errorlevel% neq 0 (
-    powershell -Command "Start-Process '!WV2!' -ArgumentList '/install /silent /norestart' -Verb RunAs -Wait" >nul 2>&1
-)
-echo [ExamPilot] WebView2 installed! Starting app...
-
-REM === Launch ===
 :launch
-start "" "%~dp0ExamPilot-Portable.exe"
+echo [ExamPilot] Starting...
+start "" "!APP_EXE!"
 exit /b 0

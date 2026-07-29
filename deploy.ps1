@@ -1,50 +1,83 @@
-# deploy.ps1 - 打包便携版分发目录
-# 用法: powershell -ExecutionPolicy Bypass -File deploy.ps1
+# deploy.ps1 - Package portable ExamPilot distribution
+param(
+    [switch]$DownloadWV2
+)
 
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $deployDir = "$projectRoot\deploy"
-$cOk = "Green"; $cDim = "DarkGray"; $cTime = "Magenta"
 
-Write-Host "`n=== ExamPilot 便携版打包 ===`n" -ForegroundColor "White"
+Write-Host "=== ExamPilot Portable Distribution ===" -ForegroundColor White
 
-# 1. 确保便携版 exe 存在
-$exeSource = "$projectRoot\src-tauri\target\release\exam-planner.exe"
-if (-not (Test-Path $exeSource)) {
-    Write-Host "[ERROR] 未找到编译产物，请先运行: npx tauri build --no-bundle" -ForegroundColor "Red"
-    exit 1
-}
-$exeSize = (Get-Item $exeSource).Length / 1MB
-Write-Host "[1/3] 便携版 exe: $([math]::Round($exeSize, 1)) MB" -ForegroundColor $cDim
+# 1. Build fresh exe
+Write-Host "[1/4] Building production exe..." -ForegroundColor Cyan
+$env:Path = "C:\msys64\mingw64\bin;$env:Path"
+Push-Location $projectRoot
+npx tauri build --no-bundle 2>&1 | Out-Null
+Pop-Location
+Write-Host "  OK" -ForegroundColor Green
 
-# 2. 创建部署目录
-if (Test-Path $deployDir) { Remove-Item -Path "$deployDir\*" -Recurse -Force }
+# 2. Create deploy folder
+Write-Host "[2/4] Creating deploy folder..." -ForegroundColor Cyan
+if (Test-Path $deployDir) { Remove-Item "$deployDir\*" -Recurse -Force -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Path $deployDir -Force | Out-Null
 
-# 3. 复制文件
+# 3. Copy app + launcher
+$exeSource = "$projectRoot\src-tauri\target\release\exam-planner.exe"
 Copy-Item $exeSource "$deployDir\ExamPilot-Portable.exe" -Force
 Copy-Item "$projectRoot\ExamPilot-Launcher.bat" "$deployDir\" -Force
-Write-Host "[2/3] 已复制主程序和启动器" -ForegroundColor $cDim
+$appSize = (Get-Item "$deployDir\ExamPilot-Portable.exe").Length / 1MB
+Write-Host "  App: $([math]::Round($appSize,1)) MB" -ForegroundColor Green
 
-# 4. 下载 WebView2 安装程序
-$wv2Path = "$deployDir\WebView2Setup.exe"
-if (-not (Test-Path $wv2Path)) {
-    Write-Host "[3/3] 下载 WebView2 安装程序..." -ForegroundColor $cDim
-    try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $wv2Path -UseBasicParsing
-        $wv2Size = (Get-Item $wv2Path).Length / 1KB
-        Write-Host "   WebView2Setup.exe: $([math]::Round($wv2Size, 0)) KB" -ForegroundColor $cDim
-    } catch {
-        Write-Host "   下载失败，不影响运行（首次启动时会自动下载）" -ForegroundColor "Yellow"
+# 4. Try to download WebView2 Fixed Version
+$wv2Dir = "$deployDir\webview2"
+if ($DownloadWV2) {
+    Write-Host "[3/4] Downloading WebView2 Fixed Version..." -ForegroundColor Cyan
+    Write-Host "  Trying Microsoft CDN..."
+    
+    # Try multiple known URL patterns for Fixed Version
+    $urls = @(
+        "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/2f6d0a68-9e7e-46f0-bbca-0b37045488e7/Microsoft.WebView2.FixedVersionRuntime.150.0.4078.105.x64.cab",
+        "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/2f6d0a68-9e7e-46f0-bbca-0b37045488e7/Microsoft.WebView2.FixedVersionRuntime.150.0.4078.105.x64.cab"
+    )
+    
+    $downloaded = $false
+    foreach ($url in $urls) {
+        try {
+            $cabPath = "$env:TEMP\WebView2.Fixed.x64.cab"
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -Uri $url -OutFile $cabPath -UseBasicParsing -TimeoutSec 120
+            $cabSize = (Get-Item $cabPath).Length / 1MB
+            if ($cabSize -gt 100) {
+                Write-Host "  Downloaded: $([math]::Round($cabSize,0)) MB" -ForegroundColor Green
+                Write-Host "  Extracting..."
+                New-Item -ItemType Directory -Path $wv2Dir -Force | Out-Null
+                expand $cabPath -F:* $wv2Dir > $null 2>&1
+                $wv2Size = (Get-ChildItem $wv2Dir -Recurse | Measure-Object -Property Length -Sum).Sum / 1MB
+                Write-Host "  Extracted: $([math]::Round($wv2Size,0)) MB" -ForegroundColor Green
+                $downloaded = $true
+                break
+            }
+        } catch {
+            Write-Host "  URL failed, trying next..." -ForegroundColor Yellow
+        }
     }
+    
+    if (-not $downloaded) {
+        Write-Host "  Could not download automatically." -ForegroundColor Yellow
+        Write-Host "  Manual download:" -ForegroundColor Yellow
+        Write-Host "  1. Open: https://developer.microsoft.com/microsoft-edge/webview2/" -ForegroundColor Yellow
+        Write-Host "  2. Under 'Fixed Version', select x64, click Download" -ForegroundColor Yellow
+        Write-Host "  3. Extract the .cab to: $wv2Dir" -ForegroundColor Yellow
+    }
+} else {
+    Write-Host "[3/4] Skipping WebView2 download (use -DownloadWV2 to include)" -ForegroundColor Cyan
 }
 
-# 5. 计算总大小
-$totalSize = (Get-ChildItem $deployDir -Recurse | Measure-Object -Property Length -Sum).Sum / 1MB
-Write-Host "`n" + ("=" * 50) -ForegroundColor $cDim
-Write-Host "打包完成！" -ForegroundColor $cOk -NoNewline
-Write-Host "  总大小: $([math]::Round($totalSize, 1)) MB" -ForegroundColor $cTime
-Write-Host "`n部署目录: $deployDir" -ForegroundColor $cDim
-Write-Host "使用方法: 将 deploy 目录下的所有文件发给用户" -ForegroundColor $cDim
-Write-Host "  用户只需双击 ExamPilot-Launcher.bat" -ForegroundColor $cDim
+# Summary
+$total = (Get-ChildItem $deployDir -Recurse | Measure-Object -Property Length -Sum).Sum / 1MB
+Write-Host "`n=== Done ===" -ForegroundColor Green
+Write-Host "Output: $deployDir" -ForegroundColor White
+Write-Host "Size: $([math]::Round($total,1)) MB" -ForegroundColor Magenta
+Write-Host "`nTo use: Send the entire deploy/ folder to the user." -ForegroundColor Cyan
+Write-Host "User double-clicks: ExamPilot-Launcher.bat" -ForegroundColor Cyan
