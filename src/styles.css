@@ -1567,8 +1567,7 @@ textarea.setting-input {
   transform: scale(0.95);
 }
 .task-note-editor {
-  margin: 4px 4px 8px;
-  margin-left: calc(20px + 18px + 10px + 14px);
+  margin: 4px 0 0;
   padding: 10px;
   background: var(--bg-secondary);
   border-radius: var(--radius-sm);

@@ -714,11 +714,14 @@ function toggleTaskNote(id) {
     if (editor.classList.contains('open')) editor.querySelector('textarea').focus();
   }
 }
+function closeTaskNote(id) {
+  var editor = document.getElementById('note-editor-' + id);
+  if (editor) editor.classList.remove('open');
+}
 function saveTaskNote(id) {
   var editor = document.getElementById('note-editor-' + id);
   if (!editor) return;
   var textarea = editor.querySelector('textarea');
-  var preview = editor.querySelector('.task-note-preview');
   var tasks = tasksData[formatDate(currentDate)];
   if (!tasks) return;
   for (var i = 0; i < tasks.length; i++) {
@@ -728,8 +731,7 @@ function saveTaskNote(id) {
     }
   }
   saveTasks();
-  // 更新预览
-  preview.innerHTML = renderMarkdown(textarea.value);
+  closeTaskNote(id);
   showToast('笔记已保存', 'success');
 }
 function renderMarkdown(text) {
@@ -741,10 +743,12 @@ function renderMarkdown(text) {
   html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
   // 行内代码
   html = html.replace(/`(.+?)`/g, '<code>$1</code>');
-  // 无序列表
+  // 无序列表（必须在 \n→<br> 之前处理，避免 <br> 破坏 <ul>）
   html = html.replace(/^[\s]*[-*][\s]+(.+)$/gm, '<li>$1</li>');
   html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
+  // 剩下的换行转 <br>，再清除 <ul> 内误入的 <br>
   html = html.replace(/\n/g, '<br>');
+  html = html.replace(/<ul>[\s\S]*?<\/ul>/g, function(m) { return m.replace(/<br\s*\/?>/g, ''); });
   return html;
 }
 // 在渲染任务列表时添加拖拽把手和笔记按钮
@@ -1048,8 +1052,8 @@ function generateDefaultTasks(dateStr, date, dayNum, weekday) {
     { name: '混搭填空', detail: '听郭熙精讲第5节；刷20题' },
     { name: '言语综合', detail: '听郭熙精讲第6节；刷30题' }
   ];
-  if (dayNum <= 6) { const t = speechTopics[dayNum - 1]; tasks.push({ id: 'daily_1', module: '言语理解', task: '听课：郭熙精讲 - ' + t.name, detail: t.detail, duration: '1.5h', completed: false, custom: false }); }
-  else { tasks.push({ id: 'daily_1', module: '言语理解', task: '言语理解专项刷题 20题', detail: '粉笔5000题/真题，限时15分钟', duration: '30min', completed: false, custom: false }); }
+  if (dayNum <= 6) { const t = speechTopics[dayNum - 1]; tasks.push({ id: makeDailyId(dateStr, '言语理解', idx++), module: '言语理解', task: '听课：郭熙精讲 - ' + t.name, detail: t.detail, duration: '1.5h', completed: false, custom: false }); }
+  else { tasks.push({ id: makeDailyId(dateStr, '言语理解', idx++), module: '言语理解', task: '言语理解专项刷题 20题', detail: '粉笔5000题/真题，限时15分钟', duration: '30min', completed: false, custom: false }); }
 
   const judgeHT = [
     { name: '逻辑判断', detail: '听花生十三第1节；刷30题' },
@@ -1171,7 +1175,7 @@ function render() {
       var noteEditor = '<div class="task-note-editor" id="note-editor-' + task.id + '">' +
         '<textarea rows="2" placeholder="Markdown 笔记（支持 **粗体**、*斜体*、- 列表）">' + escapeHtml(task.notes || '') + '</textarea>' +
         '<div class="form-actions" style="margin-top:6px">' +
-        '<button class="btn-cancel note-cancel" data-id="' + task.id + '" style="flex:none;padding:4px 10px;font-size:11px" onclick="event.stopPropagation();toggleTaskNote(this.dataset.id)">取消</button>' +
+        '<button class="btn-cancel note-cancel" data-id="' + task.id + '" style="flex:none;padding:4px 10px;font-size:11px" onclick="event.stopPropagation();closeTaskNote(this.dataset.id)">取消</button>' +
         '<button class="btn-submit note-save" data-id="' + task.id + '" style="flex:none;padding:4px 10px;font-size:11px" onclick="event.stopPropagation();saveTaskNote(this.dataset.id)">保存</button>' +
         '</div>' +
         '<div class="task-note-preview">' + renderMarkdown(task.notes || '') + '</div>' +
@@ -1179,9 +1183,10 @@ function render() {
       html += '<div class="task-item' + cls + '" data-id="' + task.id + '">' +
         '<span class="drag-handle">⠿</span>' +
         '<div class="task-checkbox"></div>' +
-        '<div class="task-content"><div class="task-name">' + escapeHtml(task.task) + '</div>' + detail + notesPreview + '</div>' +
-        dur + focusBtn + noteBtn + '<div class="task-actions">' + editBtn + delBtn + '</div></div>' +
-        noteEditor;
+        '<div class="task-content"><div class="task-name">' + escapeHtml(task.task) + '</div>' + detail + notesPreview +
+        noteEditor +
+        '</div>' +
+        dur + focusBtn + noteBtn + '<div class="task-actions">' + editBtn + delBtn + '</div></div>';
     }
     html += '</div>';
   }
@@ -1470,17 +1475,14 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('addTaskBtn').addEventListener('click', openAddModal);
   document.getElementById('timerBtn').addEventListener('click', openTimerModal);
 
-  // 事件委托：任务列表点击
+  // 事件委托：任务列表点击（笔记按钮使用 inline onclick + stopPropagation）
   document.getElementById('taskList').addEventListener('click', function(e) {
     const editBtn = e.target.closest('.btn-task-action.edit');
     const delBtn = e.target.closest('.btn-task-action.delete');
     const focusBtn = e.target.closest('.btn-task-focus');
-    const noteToggle = e.target.closest('.task-note-toggle');
-    const noteSave = e.target.closest('.note-save');
-    const noteCancel = e.target.closest('.note-cancel');
     const item = e.target.closest('.task-item');
-    if (editBtn) { openEditModal(editBtn.dataset.id); e.stopPropagation(); return; }
-    if (delBtn) { deleteTask(delBtn.dataset.id); e.stopPropagation(); return; }
+    if (editBtn) { openEditModal(editBtn.dataset.id); return; }
+    if (delBtn) { deleteTask(delBtn.dataset.id); return; }
     if (focusBtn) {
       var fid = focusBtn.dataset.id;
       var tasks = tasksData[formatDate(currentDate)];
@@ -1488,22 +1490,27 @@ document.addEventListener('DOMContentLoaded', function() {
       for (var fi = 0; fi < tasks.length; fi++) {
         if (tasks[fi].id === fid) {
           startTimer(tasks[fi].task, tasks[fi].duration || '30min');
-          e.stopPropagation(); return;
+          return;
         }
       }
-      e.stopPropagation(); return;
+      return;
     }
-    if (noteToggle) { e.stopPropagation(); toggleTaskNote(noteToggle.dataset.id); return; }
-    if (noteCancel) { e.stopPropagation(); toggleTaskNote(noteCancel.dataset.id); return; }
-    if (noteSave) { e.stopPropagation(); saveTaskNote(noteSave.dataset.id); return; }
-    // If the note editor is open on this task, clicking outside should close it, not toggle
+    // 点击时长直接启动计时
+    var durEl = e.target.closest('.task-duration');
+    if (durEl && item) {
+      var nameEl = item.querySelector('.task-name');
+      startTimer(nameEl ? nameEl.textContent : '', durEl.textContent);
+      return;
+    }
+    // 笔记按钮用 inline onclick 处理，这里只做兜底：如果点到笔记编辑器区域不触发勾选
+    if (e.target.closest('.task-note-editor')) return;
+    if (e.target.closest('.task-note-toggle')) return;
+    // 如果任务笔记展开中，点击任务不勾选
     if (item) {
       var openEditor = item.querySelector('.task-note-editor.open');
-      if (openEditor) {
-        return;
-      }
+      if (openEditor) return;
     }
-    if (item && !e.target.closest('.task-actions') && !e.target.closest('.task-duration') && !e.target.closest('.btn-task-focus') && !e.target.closest('.task-note-toggle')) { toggleTask(item.dataset.id); }
+    if (item && !e.target.closest('.task-actions') && !e.target.closest('.btn-task-focus')) { toggleTask(item.dataset.id); }
   });
   document.getElementById('modalClose').addEventListener('click', closeModal);
   document.getElementById('modalCancel').addEventListener('click', closeModal);
@@ -1554,19 +1561,8 @@ document.addEventListener('DOMContentLoaded', function() {
   // 拖拽排序
   setupDragDrop();
 
-  // 任务列表事件委托（增加计时器支持）
-  document.getElementById('taskList').addEventListener('click', function(e) {
-    const durationEl = e.target.closest('.task-duration');
-    if (durationEl) {
-      const item = e.target.closest('.task-item');
-      if (item) {
-        const taskNameEl = item.querySelector('.task-name');
-        const taskName = taskNameEl ? taskNameEl.textContent : '';
-        startTimer(taskName, durationEl.textContent);
-        return;
-      }
-    }
-  });
+  // 计时器支持——复用上方 #taskList 事件委托中的逻辑
+  // （已通过第一个 handler 处理 .task-duration 的排除和计时启动）
 
   // 计划导入
   document.getElementById('btnImportPlan').addEventListener('click', openImportModal);
@@ -1595,33 +1591,27 @@ document.addEventListener('DOMContentLoaded', function() {
   tauriInvoke('plugin:window|set_always_on_top', { value: settings.alwaysOnTop });
 
   // 学习提醒定时器
-  setInterval(function checkReminders() {
+  var reminderFired = {};
+  setInterval(function() {
     if (!settings.reminders || settings.reminders.length === 0) return;
     var now = new Date();
     var timeStr = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-    if (settings.reminders.indexOf(timeStr) >= 0 && !checkReminders._fired) {
-      checkReminders._fired = {};
-    }
-    if (checkReminders._fired) {
-      for (var i = 0; i < settings.reminders.length; i++) {
-        if (settings.reminders[i] === timeStr && !checkReminders._fired[timeStr]) {
-          checkReminders._fired[timeStr] = true;
-          if ('Notification' in window && Notification.permission === 'granted') {
-            new Notification('学习提醒', { body: '到学习时间了！加油！' });
-          }
-          showToast('⏰ 学习时间到！', 'success');
+    for (var i = 0; i < settings.reminders.length; i++) {
+      if (settings.reminders[i] === timeStr && !reminderFired[timeStr]) {
+        reminderFired[timeStr] = true;
+        if ('Notification' in window && Notification.permission === 'granted') {
+          new Notification('学习提醒', { body: '到学习时间了！加油！' });
         }
+        showToast('⏰ 学习时间到！', 'success');
       }
     }
   }, 30000);
   // 每分钟清理过期的 fired 标记
   setInterval(function() {
-    if (window.checkReminders && window.checkReminders._fired) {
-      var now = new Date();
-      var currentMinute = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-      for (var t in checkReminders._fired) {
-        if (t !== currentMinute) delete checkReminders._fired[t];
-      }
+    var now = new Date();
+    var currentMinute = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    for (var t in reminderFired) {
+      if (t !== currentMinute) delete reminderFired[t];
     }
   }, 60000);
 });
