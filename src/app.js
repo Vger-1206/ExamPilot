@@ -1165,9 +1165,9 @@ function render() {
       const notesPreview = task.notes ? '<div class="task-notes-preview">' + escapeHtml(task.notes.substring(0, 50)) + (task.notes.length > 50 ? '...' : '') + '</div>' : '';
       const dur = task.duration ? '<span class="task-duration" title="点击开始计时">' + escapeHtml(task.duration) + '</span>' : '';
       var focusBtn = task.duration ? '<button class="btn-task-focus" data-id="' + task.id + '" title="专注计时">▶ 专注</button>' : '';
+      var noteBtn = '<button class="task-note-toggle" data-id="' + task.id + '" title="笔记" onclick="event.stopPropagation();toggleTaskNote(this.dataset.id)">📝</button>';
       const editBtn = task.custom ? '<button class="btn-task-action edit" data-id="' + task.id + '" title="编辑">✎</button>' : '';
       const delBtn = task.custom ? '<button class="btn-task-action delete" data-id="' + task.id + '" title="删除">🗑</button>' : '';
-      var noteBtn = '<button class="task-note-toggle" data-id="' + task.id + '" title="笔记" onclick="event.stopPropagation();toggleTaskNote(this.dataset.id)">📝 笔记</button>';
       var noteEditor = '<div class="task-note-editor" id="note-editor-' + task.id + '">' +
         '<textarea rows="2" placeholder="Markdown 笔记（支持 **粗体**、*斜体*、- 列表）">' + escapeHtml(task.notes || '') + '</textarea>' +
         '<div class="form-actions" style="margin-top:6px">' +
@@ -1179,8 +1179,9 @@ function render() {
       html += '<div class="task-item' + cls + '" data-id="' + task.id + '">' +
         '<span class="drag-handle">⠿</span>' +
         '<div class="task-checkbox"></div>' +
-        '<div class="task-content"><div class="task-name">' + escapeHtml(task.task) + '</div>' + detail + notesPreview + noteBtn + noteEditor + '</div>' +
-        dur + focusBtn + '<div class="task-actions">' + editBtn + delBtn + '</div></div>';
+        '<div class="task-content"><div class="task-name">' + escapeHtml(task.task) + '</div>' + detail + notesPreview + '</div>' +
+        dur + focusBtn + noteBtn + '<div class="task-actions">' + editBtn + delBtn + '</div></div>' +
+        noteEditor;
     }
     html += '</div>';
   }
@@ -1502,7 +1503,7 @@ document.addEventListener('DOMContentLoaded', function() {
         return;
       }
     }
-    if (item && !e.target.closest('.task-actions') && !e.target.closest('.task-duration') && !e.target.closest('.btn-task-focus') && !e.target.closest('.task-note-toggle') && !e.target.closest('.note-cancel') && !e.target.closest('.note-save')) { toggleTask(item.dataset.id); }
+    if (item && !e.target.closest('.task-actions') && !e.target.closest('.task-duration') && !e.target.closest('.btn-task-focus') && !e.target.closest('.task-note-toggle')) { toggleTask(item.dataset.id); }
   });
   document.getElementById('modalClose').addEventListener('click', closeModal);
   document.getElementById('modalCancel').addEventListener('click', closeModal);
