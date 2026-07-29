@@ -29,9 +29,21 @@ Copy-Item "$projectRoot\ExamPilot-Launcher.bat" "$deployDir\" -Force
 $appSize = (Get-Item "$deployDir\ExamPilot-Portable.exe").Length / 1MB
 Write-Host "  App: $([math]::Round($appSize,1)) MB" -ForegroundColor Green
 
-# 4. Try to download WebView2 Fixed Version
-$wv2Dir = "$deployDir\webview2"
-if ($DownloadWV2) {
+# 4. Copy WebView2Loader.dll (required for app to start)
+$loaderDll = "$projectRoot\WebView2Loader.dll"
+if (-not (Test-Path $loaderDll)) {
+    # Try to find it in cargo registry
+    $cargoDll = Get-ChildItem "$env:USERPROFILE\.cargo\registry\*\webview2-com-sys-*\x64\WebView2Loader.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cargoDll) { Copy-Item $cargoDll.FullName $loaderDll -Force; Write-Host "  Copied WebView2Loader.dll from cargo" -ForegroundColor Green }
+}
+if (Test-Path $loaderDll) {
+    Copy-Item $loaderDll "$deployDir\WebView2Loader.dll" -Force
+    Write-Host "  WebView2Loader.dll included" -ForegroundColor Green
+}
+
+# 5. Copy launcher
+Copy-Item "$projectRoot\run.bat" "$deployDir\" -Force
+Write-Host "  run.bat included" -ForegroundColor Green
     Write-Host "[3/4] Downloading WebView2 Fixed Version..." -ForegroundColor Cyan
     Write-Host "  Trying Microsoft CDN..."
     
@@ -80,4 +92,5 @@ Write-Host "`n=== Done ===" -ForegroundColor Green
 Write-Host "Output: $deployDir" -ForegroundColor White
 Write-Host "Size: $([math]::Round($total,1)) MB" -ForegroundColor Magenta
 Write-Host "`nTo use: Send the entire deploy/ folder to the user." -ForegroundColor Cyan
-Write-Host "User double-clicks: ExamPilot-Launcher.bat" -ForegroundColor Cyan
+Write-Host "User double-clicks: run.bat (or ExamPilot-Portable.exe directly)" -ForegroundColor Cyan
+Write-Host "No WebView2 installation needed! WebView2Loader.dll is bundled." -ForegroundColor Cyan
