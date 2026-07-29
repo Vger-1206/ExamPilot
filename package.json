@@ -6,7 +6,8 @@
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
-    "build:android": "powershell -ExecutionPolicy Bypass -File build.ps1"
+    "build:android": "powershell -ExecutionPolicy Bypass -File build.ps1",
+    "build:desktop": "powershell -ExecutionPolicy Bypass -File build-desktop.ps1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
