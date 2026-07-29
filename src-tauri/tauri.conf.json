@@ -13,14 +13,14 @@
     "windows": [
       {
         "title": "考公任务清单",
-        "width": 380,
-        "height": 650,
+        "width": 480,
+        "height": 750,
+        "minWidth": 380,
+        "minHeight": 500,
         "resizable": true,
         "decorations": true,
         "alwaysOnTop": true,
-        "center": false,
-        "x": 100,
-        "y": 100
+        "center": true
       }
     ],
     "security": {

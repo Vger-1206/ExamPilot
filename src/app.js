@@ -9,9 +9,18 @@ function isMobile() {
   return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 }
 
-// 移动端检测并添加 CSS 类
+function isTablet() {
+  // 使用 screen width + UA 判断平板（iPad 或大屏 Android）
+  return /iPad|Android(?!.*Mobile)|Tablet/i.test(navigator.userAgent)
+    || (screen.width >= 600 && /Android/i.test(navigator.userAgent));
+}
+
+// 设备检测并添加 CSS 类
 if (isMobile()) {
   document.documentElement.classList.add('is-mobile');
+}
+if (isTablet()) {
+  document.documentElement.classList.add('is-tablet');
 }
 
 // 安全调用 Tauri 命令（移动端部分命令不可用）

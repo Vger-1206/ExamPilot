@@ -1173,3 +1173,112 @@ textarea.setting-input {
   font-size: 10px;
   color: var(--text-muted);
 }
+
+/* ========================================
+   Responsive: Tablet (>= 600px)
+   ======================================== */
+@media (min-width: 600px) {
+  /* Base scaling */
+  .app {
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 20px;
+    gap: 12px;
+  }
+
+  /* Header */
+  .header { padding: 10px 0; }
+  .date-display { font-size: 18px; }
+  .day-count { font-size: 13px; }
+  .btn-icon { width: 36px; height: 36px; font-size: 14px; }
+
+  /* Quick bar */
+  .quick-bar { gap: 10px; padding: 8px 0; }
+  .btn-quick { padding: 8px 16px; font-size: 13px; gap: 8px; }
+  .btn-quick-sm { padding: 8px 12px; font-size: 12px; }
+
+  /* Progress */
+  .progress-bar { height: 8px; }
+  .progress-text { font-size: 12px; }
+
+  /* Task list - multi-column grid */
+  .task-list {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    align-content: start;
+  }
+  .task-group { margin-bottom: 0; }
+  .task-item { padding: 12px 14px; margin: 0; }
+  .task-name { font-size: 14px; }
+  .task-checkbox { width: 20px; height: 20px; }
+  .task-duration { font-size: 12px; padding: 2px 8px; }
+
+  /* Timer */
+  .timer-bar { padding: 10px 16px; }
+  .timer-display { font-size: 22px; }
+  .timer-task-name { max-width: 250px; font-size: 13px; }
+
+  /* Modals */
+  .modal { max-width: 560px; padding: 24px; }
+  .modal-settings { max-width: 560px; }
+  .modal-import { max-width: 560px; }
+  .modal-header h3 { font-size: 16px; }
+
+  /* Settings */
+  .setting-title { font-size: 14px; }
+  .setting-input, textarea.setting-input { font-size: 13px; padding: 8px 12px; }
+  .import-textarea { height: 300px; }
+
+  /* Stats */
+  .stats-card-value { font-size: 26px; }
+  .stats-card-label { font-size: 12px; }
+  .stats-module-name { width: 90px; font-size: 13px; }
+
+  /* Footer */
+  .footer { padding: 10px 2px 6px; }
+  .btn-add { padding: 8px 18px; font-size: 13px; }
+  .btn-settings { width: 32px; height: 32px; font-size: 16px; }
+
+  /* Empty state */
+  .empty-state { padding: 60px 20px; }
+  .empty-state-icon { font-size: 40px; }
+  .empty-state-text { font-size: 14px; }
+}
+
+/* ========================================
+   Responsive: Tablet Landscape / Desktop (>= 1024px)
+   ======================================== */
+@media (min-width: 1024px) {
+  .app {
+    max-width: 1000px;
+    padding: 24px 32px;
+    gap: 14px;
+  }
+
+  .task-list {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+
+  .modal { max-width: 680px; padding: 28px; }
+  .modal-settings { max-width: 680px; }
+  .modal-import { max-width: 680px; }
+
+  .date-display { font-size: 20px; }
+  .day-count { font-size: 14px; }
+  .stats-cards { gap: 12px; }
+  .stats-card-value { font-size: 30px; }
+}
+
+/* ========================================
+   Phone: ensure single column (should already be the default)
+   ======================================== */
+@media (max-width: 599px) {
+  .task-list {
+    display: block;
+  }
+  .task-group {
+    margin-bottom: 8px;
+  }
+}
