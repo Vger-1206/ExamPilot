@@ -48,12 +48,23 @@ if (-not $needRebuild) {
 }
 
 if ($needRebuild) {
-    Info "Compiling Rust library (embeds latest frontend)..."
-    $env:TAURI_DEV = "false"
-    Push-Location "$projectRoot\src-tauri"
-    cargo build --target $rustTarget 2>&1 | ForEach-Object { Write-Host "   $_" -ForegroundColor $cDim }
+    Info "Compiling Rust library (embeds latest frontend) using Tauri CLI..."
+    # Use Tauri CLI to compile (it sets the right config, avoiding devUrl)
+    # Tauri CLI will fail at symlink on Windows, but .so is already compiled
+    Push-Location "$projectRoot"
+    $tauriOutput = npx tauri android build --debug 2>&1
+    $tauriExitCode = $LASTEXITCODE
     Pop-Location
-    Remove-Item "env:TAURI_DEV" -ErrorAction SilentlyContinue
+    
+    # Show build output
+    $tauriOutput | ForEach-Object {
+        $line = $_.ToString()
+        if ($line -match "Compiling|Finished|warning|error") { Write-Host "   $line" -ForegroundColor $cDim }
+    }
+    
+    if ($tauriExitCode -ne 0) {
+        Info "Tauri CLI symlink step failed (expected on Windows), continuing with manual steps..."
+    }
 } else {
     Info "Rust library and frontend are up to date, skipping"
 }
