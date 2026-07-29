@@ -8,3 +8,6 @@ src-tauri/gen/android/app/build/
 src-tauri/gen/android/local.properties
 *.msi
 *.exe
+
+# WebView2 installer (auto-downloaded by launcher)
+WebView2Setup.exe
