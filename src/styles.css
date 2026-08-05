@@ -1557,6 +1557,8 @@ textarea.setting-input {
   font-family: inherit;
   line-height: 1.4;
   margin-top: 2px;
+  /* 移动端：消除合成 click 落到任务行的误触，避免 300ms 延迟和双击缩放 */
+  touch-action: manipulation;
 }
 .task-note-toggle:hover {
   background: var(--accent-light);

@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>E2E 驱动（同页加载 app.js）</title>
+<style>body{font-family:monospace;font-size:12px;background:#111;color:#0f0;padding:10px;}</style>
+</head>
+<body>
+<div id="output" style="white-space:pre">运行中…</div>
+<div id="e2e-app-host">
+  <!-- 由脚本通过 document.write 注入真实 index.html 的骨架 -->
+</div>
+
+<script>
+// 在加载 app.js 之前，先注入真实 index.html 中 app.js 依赖的全部 DOM 元素。
+// 直接用 iframe 加载真实 index.html 并等待其初始化是更真实的方式，
+// 但无头 Chrome 的 dump 时机不可靠；这里用同页注入骨架，保证 app.js 的
+// DOMContentLoaded 能完整执行，从而获得 formatDate/tasksData/render 等全局。
+document.write(`
+  <div id="toast"></div>
+  <header class="header">
+    <button class="btn-icon" id="prevDay">◀</button>
+    <div class="date-info">
+      <div class="date-display" id="dateDisplay"></div>
+      <div class="day-count" id="dayCount"></div>
+    </div>
+    <button class="btn-icon" id="nextDay">▶</button>
+  </header>
+  <div class="quick-bar">
+    <a class="btn-quick" id="btnPeopleDaily" target="_blank" href="about:blank"></a>
+    <div class="quick-actions"><a class="btn-quick-sm" id="btnOnlineView" target="_blank" href="about:blank">在线</a></div>
+  </div>
+  <div class="progress-section">
+    <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    <div class="progress-text" id="progressText"></div>
+  </div>
+  <div class="timer-bar" id="timerBar" style="display:none">
+    <div class="timer-info">
+      <span class="timer-task-name" id="timerTaskName"></span>
+      <span class="timer-display" id="timerDisplay">00:00</span>
+    </div>
+    <div class="timer-actions">
+      <button class="btn-timer" id="timerFullscreen">⛶</button>
+      <button class="btn-timer" id="timerPause">⏸</button>
+      <button class="btn-timer" id="timerStop">⏹</button>
+    </div>
+  </div>
+  <div class="task-list" id="taskList"></div>
+  <footer class="footer">
+    <button class="btn-add" id="addTaskBtn">+ 新建任务</button>
+    <div class="footer-right">
+      <button class="btn-settings" id="timerBtn">⏱</button>
+      <button class="btn-settings" id="settingsBtn">⚙</button>
+      <div class="stats" id="stats"></div>
+    </div>
+  </footer>
+  <div class="modal-overlay" id="settingsOverlay">
+    <div class="modal modal-settings">
+      <div class="modal-header"><h3>设置</h3><button class="btn-icon" id="settingsClose">✕</button></div>
+      <div class="settings-body">
+        <input type="checkbox" id="settingAutoStart">
+        <input type="checkbox" id="settingAlwaysOnTop">
+        <input type="date" id="settingStartDate">
+        <input type="date" id="settingExamDate">
+        <select id="settingPhase"></select>
+        <input type="text" id="settingAppName">
+        <input type="text" id="settingPeopleDailyUrl">
+        <input type="text" id="settingBanyuetanUrl">
+        <input type="text" id="settingXuexiUrl">
+        <select id="settingTheme"></select>
+        <input type="color" id="settingThemeColor">
+        <input type="text" id="settingReminders">
+        <button id="settingReset">重置</button>
+        <button id="btnExportData">导出</button>
+        <button id="btnImportData">导入</button>
+        <div id="planStatus"></div>
+        <button id="btnImportPlan">导入计划</button>
+        <button id="btnExportPlan">导出</button>
+        <button id="btnResetPlan">恢复</button>
+        <div id="phaseSetting" style="display:none"></div>
+        <div id="testPeopleDailyUrl"></div>
+        <div id="testBanyuetanUrl"></div>
+        <div id="testXuexiUrl"></div>
+      </div>
+    </div>
+  </div>
+  <div class="modal-overlay" id="modalOverlay">
+    <div class="modal">
+      <div class="modal-header"><h3 id="modalTitle">添加任务</h3><button class="btn-icon" id="modalClose">✕</button></div>
+      <form id="taskForm">
+        <input type="text" id="taskName" required>
+        <select id="taskModule"></select>
+        <input type="text" id="taskDetail">
+        <input type="text" id="taskDuration">
+        <textarea id="taskNotes"></textarea>
+        <button type="button" class="btn-cancel" id="modalCancel">取消</button>
+        <button type="submit" class="btn-submit" id="modalSubmit">添加</button>
+      </form>
+    </div>
+  </div>
+  <div class="modal-overlay" id="importOverlay">
+    <div class="modal modal-import">
+      <div class="modal-header"><h3>导入学习计划</h3><button class="btn-icon" id="importClose">✕</button></div>
+      <textarea id="importText"></textarea>
+      <button class="btn-cancel" id="importCancel">取消</button>
+      <button class="btn-submit" id="importSubmit">解析并导入</button>
+      <div class="import-preview" id="importPreview" style="display:none"><div id="importPreviewContent"></div></div>
+    </div>
+  </div>
+  <div class="modal-overlay" id="timerModalOverlay">
+    <div class="modal modal-settings">
+      <div class="modal-header"><h3 id="timerModalTitle">计时</h3><button class="btn-icon" id="timerModalClose">✕</button></div>
+      <div class="tabs" id="timerTabs">
+        <button class="tab active" data-tab="custom">⏱</button>
+        <button class="tab" data-tab="pomodoro">🍅</button>
+      </div>
+      <div id="timerTabCustom">
+        <input type="number" id="timerHours" value="0">
+        <input type="number" id="timerMinutes" value="25">
+        <input type="number" id="timerSeconds" value="0">
+        <input type="text" id="timerCustomTask">
+        <button id="timerStartBtn">开始</button>
+      </div>
+      <div id="timerTabPomodoro" style="display:none">
+        <div id="pomodoroCount">0</div>
+        <div id="pomodoroPhase">准备开始</div>
+        <input type="number" id="pomodoroFocus" value="25">
+        <input type="number" id="pomodoroBreak" value="5">
+        <button id="pomodoroStartBtn">开始</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-overlay" id="statsOverlay">
+    <div class="modal modal-settings">
+      <div class="modal-header"><h3>学习统计</h3><button class="btn-icon" id="statsClose">✕</button></div>
+      <div class="settings-body" id="statsContent"></div>
+    </div>
+  </div>
+`);
+
+// 然后加载真实 app.js（同步，保证 DOMContentLoaded 后全部就绪）
+document.write('<script src="/src/app.js"><\/script>');
+</script>
+
+<script>
+// 等 app.js 初始化完成后执行测试
+const output = document.getElementById('output');
+let pass = 0, fail = 0;
+const results = [];
+function check(name, cond) {
+  if (cond) { pass++; results.push('OK   ' + name); }
+  else { fail++; results.push('FAIL ' + name); }
+}
+function renderOut() {
+  output.textContent = results.join('\n') + '\n\n结果: ' + pass + '/' + (pass + fail) + ' 通过';
+}
+
+window.addEventListener('DOMContentLoaded', function() {
+  // app.js 自己的 DOMContentLoaded 也在这之后触发，再等一拍
+  setTimeout(function() {
+    try {
+      // ---- 1. 准备测试任务 ----
+      const today = formatDate(new Date());
+      if (!tasksData[today]) tasksData[today] = [];
+      tasksData[today].push({ id: 'e2e_note_1', module: '自定义', task: 'E2E 测试任务', detail: '', duration: '', completed: false, custom: true, notes: '' });
+      saveTasks();
+      render();
+
+      const list = document.getElementById('taskList');
+      const item = list.querySelector('.task-item[data-id="e2e_note_1"]');
+      check('自定义任务渲染', !!item);
+      if (!item) { renderOut(); return; }
+
+      // ---- 2. 打开笔记编辑器 ----
+      item.querySelector('.task-note-toggle').click();
+      const editor = document.getElementById('note-editor-e2e_note_1');
+      check('点击 📝 打开编辑器', editor && editor.classList.contains('open'));
+      if (!editor) { renderOut(); return; }
+
+      // ---- 3. 输入 Markdown 并保存 ----
+      const ta = editor.querySelector('textarea');
+      ta.value = '- **重点1**\n- 普通项\n\n> 引用测试 `3*4`';
+      editor.querySelector('.note-save').click();
+
+      check('保存 toast', document.getElementById('toast').textContent.indexOf('已保存') >= 0);
+      const savedNotes = tasksData[today].find(t => t.id === 'e2e_note_1').notes;
+      check('数据持久化', savedNotes === '- **重点1**\n- 普通项\n\n> 引用测试 `3*4`');
+      check('保存后编辑器保持打开', document.getElementById('note-editor-e2e_note_1').classList.contains('open'));
+
+      // ---- 4. 关闭后重开，内容完整 ----
+      document.getElementById('note-editor-e2e_note_1').querySelector('.note-cancel').click();
+      const closedEditor = document.getElementById('note-editor-e2e_note_1');
+      check('取消后关闭', !closedEditor.classList.contains('open'));
+      document.querySelector('.task-item[data-id="e2e_note_1"] .task-note-toggle').click();
+      const ta2 = document.getElementById('note-editor-e2e_note_1').querySelector('textarea');
+      check('重开后内容完整', ta2.value === '- **重点1**\n- 普通项\n\n> 引用测试 `3*4`');
+
+      // ---- 5. 预览渲染正确性 ----
+      const preview = document.getElementById('note-editor-e2e_note_1').querySelector('.task-note-preview');
+      const ph = preview.innerHTML;
+      check('粗体 <strong>重点1</strong>', ph.indexOf('<strong>重点1</strong>') >= 0);
+      check('列表 <li>', ph.indexOf('<li>') >= 0);
+      check('行内代码未斜体化', ph.indexOf('<code>3*4</code>') >= 0 && ph.indexOf('<em>3') < 0);
+      check('列表内无 <br>', !/<ul>[\s\S]*<br/.test(ph));
+
+      // ---- 6. XSS 防护 ----
+      ta2.value = '<img src=x onerror="window.__xss=1">';
+      document.getElementById('note-editor-e2e_note_1').querySelector('.note-save').click();
+      const ph2 = document.getElementById('note-editor-e2e_note_1').querySelector('.task-note-preview');
+      check('恶意 HTML 未执行', window.__xss === undefined);
+      check('恶意文本字面显示', ph2.textContent.indexOf('<img src=x onerror=') >= 0);
+
+      // ---- 7. 整页重渲染后仍可恢复 ----
+      ta2.value = '';
+      document.getElementById('note-editor-e2e_note_1').querySelector('.note-save').click();
+      render();
+      const item2 = document.querySelector('.task-item[data-id="e2e_note_1"]');
+      item2.querySelector('.task-note-toggle').click();
+      const ta3 = document.getElementById('note-editor-e2e_note_1').querySelector('textarea');
+      check('重渲染后笔记为空', ta3.value === '');
+
+      // ---- 8. 移动端：点击笔记按钮不应勾选任务（回归测试）----
+      // 确保任务处于未勾选状态
+      const taskData = tasksData[today].find(t => t.id === 'e2e_note_1');
+      taskData.completed = false;
+      saveTasks();
+      render();
+      const itemM = document.querySelector('.task-item[data-id="e2e_note_1"]');
+      check('任务初始未勾选', !itemM.classList.contains('completed'));
+
+      // 8a. 真实 click 事件（含 inline onclick 的 stopPropagation）
+      const noteBtnM = itemM.querySelector('.task-note-toggle');
+      noteBtnM.click();
+      // 重新渲染后读取状态（勾选会触发 render，未勾选则 DOM 未变）
+      const itemM2 = document.querySelector('.task-item[data-id="e2e_note_1"]');
+      check('click 笔记按钮后任务未勾选', !itemM2.classList.contains('completed'));
+      check('click 笔记按钮后编辑器打开', document.getElementById('note-editor-e2e_note_1').classList.contains('open'));
+
+      // 8b. 模拟移动端 touch 序列（touchstart -> touchend -> 合成 click）
+      document.getElementById('note-editor-e2e_note_1').querySelector('.note-cancel').click();
+      const btn = document.querySelector('.task-item[data-id="e2e_note_1"] .task-note-toggle');
+      // 构造 Touch 对象（兼容无头 Chrome）
+      function makeTouch(x, y) {
+        try { return new Touch({ identifier: 1, target: btn, clientX: x, clientY: y }); }
+        catch (e) { return { clientX: x, clientY: y }; }
+      }
+      function fire(name, opts) {
+        try { btn.dispatchEvent(new TouchEvent(name, opts)); }
+        catch (e) {
+          // 降级：直接派发 Event（仅测试 touchstart 监听器分支）
+          btn.dispatchEvent(new Event(name, { bubbles: true, cancelable: true }));
+        }
+      }
+      fire('touchstart', { bubbles: true, cancelable: true, touches: [makeTouch(10, 10)], targetTouches: [makeTouch(10, 10)], changedTouches: [makeTouch(10, 10)] });
+      fire('touchend', { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [makeTouch(10, 10)] });
+      // 移动端浏览器在 touch 结束后合成 click
+      btn.click();
+      const itemM3 = document.querySelector('.task-item[data-id="e2e_note_1"]');
+      check('touch 点击笔记按钮后任务未勾选', !itemM3.classList.contains('completed'));
+      check('touch 点击后编辑器打开', document.getElementById('note-editor-e2e_note_1').classList.contains('open'));
+
+      // 8c. 模拟"手指按在笔记按钮上但 click 漂移到任务行"的场景
+      document.getElementById('note-editor-e2e_note_1').querySelector('.note-cancel').click();
+      fire('touchstart', { bubbles: true, cancelable: true, touches: [makeTouch(10, 10)], targetTouches: [makeTouch(10, 10)], changedTouches: [makeTouch(10, 10)] });
+      // 合成 click 落在任务行（非按钮）—— 模拟漂移
+      const taskRow = document.querySelector('.task-item[data-id="e2e_note_1"]');
+      taskRow.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 200, clientY: 30 }));
+      const itemM4 = document.querySelector('.task-item[data-id="e2e_note_1"]');
+      check('漂移 click 到任务行不勾选', !itemM4.classList.contains('completed'));
+
+      // 8d. 普通点击任务行（非按钮区域）仍应正常勾选（防过度拦截）
+      document.getElementById('note-editor-e2e_note_1').querySelector('.note-cancel').click();
+      // 重置漂移标记
+      document.querySelector('.task-item[data-id="e2e_note_1"]')._notePressOnButton = false;
+      const taskRow2 = document.querySelector('.task-item[data-id="e2e_note_1"]');
+      taskRow2.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 200, clientY: 30 }));
+      const itemM5 = document.querySelector('.task-item[data-id="e2e_note_1"]');
+      check('普通点击任务行正常勾选', itemM5.classList.contains('completed'));
+      // 恢复未勾选
+      const td2 = tasksData[today].find(t => t.id === 'e2e_note_1');
+      td2.completed = false; saveTasks(); render();
+
+      // ---- 9. 清理 ----
+      tasksData[today] = tasksData[today].filter(t => t.id !== 'e2e_note_1');
+      saveTasks();
+      render();
+    } catch (err) {
+      fail++;
+      results.push('ERROR ' + err.message + ' @ ' + (err.stack || '').split('\n')[1]);
+    }
+    renderOut();
+    document.title = 'E2E:' + pass + '/' + (pass + fail) + ':' + (fail === 0 ? 'PASS' : 'FAIL');
+  }, 300);
+});
+</script>
+</body>
+</html>

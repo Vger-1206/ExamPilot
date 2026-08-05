@@ -5,6 +5,21 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
+// 安全截断：按 Unicode 码点截断，避免切坏 emoji/代理对
+function safeTruncate(str, max) {
+  if (!str || str.length <= max) return str;
+  var result = '', count = 0;
+  for (var i = 0; i < str.length && count < max; i++) {
+    var code = str.charCodeAt(i);
+    result += str[i];
+    if (code >= 0xD800 && code <= 0xDBFF && i + 1 < str.length) {
+      result += str[++i]; // 代理对，两个码元算一个字符
+    }
+    count++;
+  }
+  return result + '…';
+}
+
 function isMobile() {
   return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 }
@@ -709,9 +724,23 @@ function saveTaskOrder() {
 // ===== Markdown 任务笔记 =====
 function toggleTaskNote(id) {
   var editor = document.getElementById('note-editor-' + id);
-  if (editor) {
-    editor.classList.toggle('open');
-    if (editor.classList.contains('open')) editor.querySelector('textarea').focus();
+  if (!editor) return;
+  var willOpen = !editor.classList.contains('open');
+  editor.classList.toggle('open');
+  if (willOpen) {
+    // 从数据源重新同步内容，避免显示渲染时的旧缓存
+    var tasks = tasksData[formatDate(currentDate)];
+    if (tasks) {
+      for (var i = 0; i < tasks.length; i++) {
+        if (tasks[i].id === id) {
+          editor.querySelector('textarea').value = tasks[i].notes || '';
+          var preview = editor.querySelector('.task-note-preview');
+          if (preview) preview.innerHTML = renderMarkdown(tasks[i].notes || '');
+          break;
+        }
+      }
+    }
+    editor.querySelector('textarea').focus();
   }
 }
 function closeTaskNote(id) {
@@ -724,29 +753,62 @@ function saveTaskNote(id) {
   var textarea = editor.querySelector('textarea');
   var tasks = tasksData[formatDate(currentDate)];
   if (!tasks) return;
+  var found = false;
   for (var i = 0; i < tasks.length; i++) {
     if (tasks[i].id === id) {
       tasks[i].notes = textarea.value;
+      found = true;
       break;
     }
   }
+  if (!found) { showToast('任务不存在或已变更', 'error'); return; }
   saveTasks();
-  closeTaskNote(id);
   showToast('笔记已保存', 'success');
+  // 保存后同步预览，编辑器保持打开可继续编辑
+  var preview = editor.querySelector('.task-note-preview');
+  if (preview) preview.innerHTML = renderMarkdown(textarea.value);
+  // 同步列表里的预览摘要（若笔记变空则隐藏）
+  var notesPreview = editor.closest('.task-item').querySelector('.task-notes-preview');
+  if (notesPreview) {
+    if (textarea.value) {
+      notesPreview.textContent = textarea.value.length > 50 ? textarea.value.slice(0, 50) + '…' : textarea.value;
+      notesPreview.style.display = '';
+    } else {
+      notesPreview.style.display = 'none';
+    }
+  }
 }
 function renderMarkdown(text) {
   if (!text) return '<span style="color:var(--text-muted)">暂无笔记</span>';
   var html = escapeHtml(text);
-  // 粗体
-  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  // 斜体
-  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
-  // 行内代码
-  html = html.replace(/`(.+?)`/g, '<code>$1</code>');
-  // 无序列表（必须在 \n→<br> 之前处理，避免 <br> 破坏 <ul>）
+
+  // 1) 行内代码最先处理：先占位，避免代码内的 * _ 被后面的粗体/斜体误伤
+  var codePlaceholders = [];
+  html = html.replace(/`([^`]+)`/g, function(m, code) {
+    codePlaceholders.push(code);
+    return '\u0000' + (codePlaceholders.length - 1) + '\u0000';
+  });
+
+  // 2) 无序列表（必须是整行匹配，- 或 * 开头加空格）
   html = html.replace(/^[\s]*[-*][\s]+(.+)$/gm, '<li>$1</li>');
-  html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
-  // 剩下的换行转 <br>，再清除 <ul> 内误入的 <br>
+
+  // 3) 粗体（优先于斜体，非贪婪、内容不含 *）
+  html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+
+  // 4) 斜体（避免吃掉列表记号、避免和粗体粘连，前后不能紧邻 *）
+  html = html.replace(/(^|[^*\s])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+
+  // 5) 连续 <li> 合并成 <ul>（允许中间带空行，但 <ul> 只包裹 <li>）
+  html = html.replace(/((?:<li>.*<\/li>(?:\n|<br>)*)+)/g, function(m) {
+    return '<ul>' + m.replace(/<br\s*\/?>/g, '') + '</ul>';
+  });
+
+  // 6) 还原行内代码占位符
+  html = html.replace(/\u0000(\d+)\u0000/g, function(m, idx) {
+    return '<code>' + codePlaceholders[parseInt(idx, 10)] + '</code>';
+  });
+
+  // 7) 剩余换行转 <br>，再清除 <ul> 内误入的 <br>
   html = html.replace(/\n/g, '<br>');
   html = html.replace(/<ul>[\s\S]*?<\/ul>/g, function(m) { return m.replace(/<br\s*\/?>/g, ''); });
   return html;
@@ -1166,17 +1228,17 @@ function render() {
       const task = groups[mod][ti];
       const cls = task.completed ? ' completed' : '';
       const detail = task.detail ? '<div class="task-detail">' + escapeHtml(task.detail) + '</div>' : '';
-      const notesPreview = task.notes ? '<div class="task-notes-preview">' + escapeHtml(task.notes.substring(0, 50)) + (task.notes.length > 50 ? '...' : '') + '</div>' : '';
+      const notesPreview = task.notes ? '<div class="task-notes-preview">' + escapeHtml(safeTruncate(task.notes, 50)) + '</div>' : '';
       const dur = task.duration ? '<span class="task-duration" title="点击开始计时">' + escapeHtml(task.duration) + '</span>' : '';
       var focusBtn = task.duration ? '<button class="btn-task-focus" data-id="' + task.id + '" title="专注计时">▶ 专注</button>' : '';
-      var noteBtn = '<button class="task-note-toggle" data-id="' + task.id + '" title="笔记" onclick="event.stopPropagation();toggleTaskNote(this.dataset.id)">📝</button>';
+      var noteBtn = '<button class="task-note-toggle" data-id="' + task.id + '" title="笔记" type="button">📝</button>';
       const editBtn = task.custom ? '<button class="btn-task-action edit" data-id="' + task.id + '" title="编辑">✎</button>' : '';
       const delBtn = task.custom ? '<button class="btn-task-action delete" data-id="' + task.id + '" title="删除">🗑</button>' : '';
       var noteEditor = '<div class="task-note-editor" id="note-editor-' + task.id + '">' +
         '<textarea rows="2" placeholder="Markdown 笔记（支持 **粗体**、*斜体*、- 列表）">' + escapeHtml(task.notes || '') + '</textarea>' +
         '<div class="form-actions" style="margin-top:6px">' +
-        '<button class="btn-cancel note-cancel" data-id="' + task.id + '" style="flex:none;padding:4px 10px;font-size:11px" onclick="event.stopPropagation();closeTaskNote(this.dataset.id)">取消</button>' +
-        '<button class="btn-submit note-save" data-id="' + task.id + '" style="flex:none;padding:4px 10px;font-size:11px" onclick="event.stopPropagation();saveTaskNote(this.dataset.id)">保存</button>' +
+        '<button class="btn-cancel note-cancel" data-id="' + task.id + '" type="button">取消</button>' +
+        '<button class="btn-submit note-save" data-id="' + task.id + '" type="button">保存</button>' +
         '</div>' +
         '<div class="task-note-preview">' + renderMarkdown(task.notes || '') + '</div>' +
         '</div>';
@@ -1475,7 +1537,7 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('addTaskBtn').addEventListener('click', openAddModal);
   document.getElementById('timerBtn').addEventListener('click', openTimerModal);
 
-  // 事件委托：任务列表点击（笔记按钮使用 inline onclick + stopPropagation）
+  // 事件委托：任务列表点击（笔记/编辑/删除/计时/勾选统一处理）
   document.getElementById('taskList').addEventListener('click', function(e) {
     const editBtn = e.target.closest('.btn-task-action.edit');
     const delBtn = e.target.closest('.btn-task-action.delete');
@@ -1495,6 +1557,13 @@ document.addEventListener('DOMContentLoaded', function() {
       }
       return;
     }
+    // 笔记相关：统一走委托分发（替代内联 onclick，移动端更可靠）
+    const noteToggle = e.target.closest('.task-note-toggle');
+    const noteCancel = e.target.closest('.note-cancel');
+    const noteSave = e.target.closest('.note-save');
+    if (noteToggle) { e.preventDefault(); toggleTaskNote(noteToggle.dataset.id); return; }
+    if (noteCancel) { e.preventDefault(); closeTaskNote(noteCancel.dataset.id); return; }
+    if (noteSave) { e.preventDefault(); saveTaskNote(noteSave.dataset.id); return; }
     // 点击时长直接启动计时
     var durEl = e.target.closest('.task-duration');
     if (durEl && item) {
@@ -1502,16 +1571,38 @@ document.addEventListener('DOMContentLoaded', function() {
       startTimer(nameEl ? nameEl.textContent : '', durEl.textContent);
       return;
     }
-    // 笔记按钮用 inline onclick 处理，这里只做兜底：如果点到笔记编辑器区域不触发勾选
+    // 点击笔记编辑器内部（textarea/预览）不勾选
     if (e.target.closest('.task-note-editor')) return;
-    if (e.target.closest('.task-note-toggle')) return;
+    // 拖拽把手不勾选
+    if (e.target.closest('.drag-handle')) return;
     // 如果任务笔记展开中，点击任务不勾选
     if (item) {
       var openEditor = item.querySelector('.task-note-editor.open');
       if (openEditor) return;
     }
-    if (item && !e.target.closest('.task-actions') && !e.target.closest('.btn-task-focus')) { toggleTask(item.dataset.id); }
+    // 白名单排除：点击任何操作区域都不勾选任务
+    const noToggleSelector = '.task-actions, .btn-task-focus, .task-note-toggle, .task-note-editor, .task-duration, .drag-handle';
+    if (item && !e.target.closest(noToggleSelector)) {
+      // 移动端防漂移：若 touchstart 按在交互按钮上，但 click 落到任务行（手指微移导致合成 click 漂移），不勾选
+      if (item._notePressOnButton && e.target.closest('.task-item') === item) {
+        item._notePressOnButton = false;
+        return;
+      }
+      toggleTask(item.dataset.id);
+    }
   });
+
+  // 移动端防误触：按钮按下即阻止双击缩放/300ms 延迟（touch-action 已在 CSS 处理），
+  // 并在 touchstart 时记录目标，若 click 落点偏离按钮（合成 click 漂移）则拦截勾选
+  document.getElementById('taskList').addEventListener('touchstart', function(e) {
+    const t = e.target.closest('.task-note-toggle, .btn-task-focus, .task-duration, .btn-task-action, .note-cancel, .note-save');
+    // 记录按下时是否落在交互按钮上（供 click 阶段判断漂移）
+    const taskItem = e.target.closest('.task-item');
+    if (taskItem) {
+      taskItem._notePressOnButton = !!t;
+      taskItem._notePressTarget = t ? t.dataset.id : '';
+    }
+  }, { passive: true });
   document.getElementById('modalClose').addEventListener('click', closeModal);
   document.getElementById('modalCancel').addEventListener('click', closeModal);
   document.getElementById('taskForm').addEventListener('submit', handleSubmit);

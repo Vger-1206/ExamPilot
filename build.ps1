@@ -1,6 +1,10 @@
 param(
     [switch]$Install,
-    [string]$AdbPath = ""
+    [switch]$Release,
+    [string]$AdbPath = "",
+    [string]$Keystore = "",
+    [string]$KeystorePass = "android",
+    [string]$KeyAlias = "androiddebugkey"
 )
 
 $ErrorActionPreference = "Stop"
@@ -10,7 +14,10 @@ $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $cStep = "Cyan"; $cOk = "Green"; $cWarn = "Yellow"; $cErr = "Red"; $cDim = "DarkGray"; $cTime = "Magenta"
 
 function Step($num, $msg) {
-    if ($num) { Write-Host "`n[$num/4] " -ForegroundColor $cStep -NoNewline }
+    if ($num) {
+        $totalSteps = if ($Release) { 5 } else { 4 }
+        Write-Host "`n[$num/$totalSteps] " -ForegroundColor $cStep -NoNewline
+    }
     Write-Host $msg -ForegroundColor "White"
 }
 
@@ -26,11 +33,13 @@ Info "JAVA_HOME = $javaHome"
 $totalStart = Get-Date
 
 # ---- Step 1: Build Rust (if needed) ----
-Step 1 "Build Rust library (aarch64)"
+Step 1 "Build Rust library (aarch64, $($(if ($Release) { 'release' } else { 'debug' })))"
 
 $stepStart = Get-Date
 $rustTarget = "aarch64-linux-android"
-$srcLib = "$projectRoot\src-tauri\target\$rustTarget\debug\libexam_planner_lib.so"
+$profileDir = if ($Release) { "release" } else { "debug" }
+$tauriProfileArg = if ($Release) { "" } else { "--debug" }
+$srcLib = "$projectRoot\src-tauri\target\$rustTarget\$profileDir\libexam_planner_lib.so"
 
 # Check if frontend files are newer than the .so (forces Rust rebuild to embed new frontend)
 $needRebuild = -not (Test-Path $srcLib)
@@ -50,21 +59,37 @@ if (-not $needRebuild) {
 if ($needRebuild) {
     Info "Compiling Rust library (embeds latest frontend) using Tauri CLI..."
     # Use Tauri CLI to compile (it sets the right config, avoiding devUrl)
-    # Tauri CLI will fail at symlink on Windows, but .so is already compiled
+    # Tauri CLI will fail at symlink on Windows, but .so is already compiled.
+    # NOTE: Use `cmd /c` to run npx so that stderr output (Info/Warn from Tauri CLI)
+    # is NOT treated as a PowerShell native-command error, which under
+    # $ErrorActionPreference="Stop" would abort the whole script prematurely.
     Push-Location "$projectRoot"
-    $tauriOutput = npx tauri android build --debug 2>&1
+    $tauriOutput = cmd /c "npx tauri android build $tauriProfileArg 2>&1"
     $tauriExitCode = $LASTEXITCODE
     Pop-Location
-    
+
     # Show build output
     $tauriOutput | ForEach-Object {
         $line = $_.ToString()
-        if ($line -match "Compiling|Finished|warning|error") { Write-Host "   $line" -ForegroundColor $cDim }
+        if ($line -match "Compiling|Finished|warning|error|Error") { Write-Host "   $line" -ForegroundColor $cDim }
     }
-    
+
     if ($tauriExitCode -ne 0) {
-        Info "Tauri CLI symlink step failed (expected on Windows), continuing with manual steps..."
+        Info "Tauri CLI exited with code $tauriExitCode (symlink step is expected to fail on Windows)."
+        Info "Verifying the compiled .so library actually exists..."
     }
+
+    # Critical check: the .so must exist regardless of symlink failure.
+    # If it doesn't, the Rust cross-compile itself failed — abort instead of
+    # continuing to a broken APK.
+    if (-not (Test-Path $srcLib)) {
+        Write-Host "[ERROR] libexam_planner_lib.so was not produced." -ForegroundColor $cErr
+        Write-Host "   The Rust cross-compile failed. Check that the target is installed:" -ForegroundColor $cErr
+        Write-Host "     rustup target add aarch64-linux-android" -ForegroundColor $cErr
+        Write-Host "   and that the Android NDK is available (ANDROID_NDK_HOME or Tauri detected NDK)." -ForegroundColor $cErr
+        exit 1
+    }
+    Info "Rust library compiled: $srcLib"
 } else {
     Info "Rust library and frontend are up to date, skipping"
 }
@@ -103,14 +128,15 @@ Write-Host "   elapsed: " -NoNewline -ForegroundColor $cDim
 Write-Host ("{0:N1}s" -f ((Get-Date) - $stepStart).TotalSeconds) -ForegroundColor $cTime
 
 # ---- Step 4: Gradle build (arm64-v8a only) ----
-Step 4 "Gradle build APK (arm64-v8a only)"
+Step 4 "Gradle build APK (arm64-v8a, $($(if ($Release) { 'release' } else { 'debug' })))"
 
 $stepStart = Get-Date
 $androidDir = "$projectRoot\src-tauri\gen\android"
 Push-Location $androidDir
 
+$gradleBuildType = if ($Release) { "Release" } else { "Debug" }
 $gradleArgs = @(
-    "assembleArm64Debug",
+    "assembleArm64$gradleBuildType",
     "--build-cache",
     "--parallel",
     "-PabiList=arm64-v8a",
@@ -135,10 +161,85 @@ $elapsed = (Get-Date) - $stepStart
 Write-Host "   gradle elapsed: " -NoNewline -ForegroundColor $cDim
 Write-Host ("{0:N1}s" -f $elapsed.TotalSeconds) -ForegroundColor $cTime
 
+# ---- Output APK paths ----
+$apkBuildTypeDir = if ($Release) { "release" } else { "debug" }
+$apkOutDir = "$androidDir\app\build\outputs\apk\arm64\$apkBuildTypeDir"
+if ($Release) {
+    # Gradle produces an unsigned APK; we sign it into app-arm64-release.apk
+    $unsignedApk = "$apkOutDir\app-arm64-release-unsigned.apk"
+    $apkPath = "$apkOutDir\app-arm64-release.apk"
+} else {
+    $apkPath = "$apkOutDir\app-arm64-debug.apk"
+}
+
+# ---- Step 5 (release only): Sign APK ----
+if ($Release) {
+    Step 5 "Sign APK (apksigner)"
+
+    $stepStart = Get-Date
+
+    # Determine keystore: explicit param, or fall back to the debug keystore
+    if (-not $Keystore) {
+        $keystoreCandidates = @(
+            "$env:USERPROFILE\.android\debug.keystore",
+            "$HOME\.android\debug.keystore",
+            "C:\Users\Admin\.android\debug.keystore"
+        )
+        foreach ($c in $keystoreCandidates) {
+            if ($c -and (Test-Path $c)) { $Keystore = $c; break }
+        }
+    }
+    if (-not $Keystore -or -not (Test-Path $Keystore)) {
+        Write-Host "[ERROR] No keystore found. Pass -Keystore <path> to sign the release APK." -ForegroundColor $cErr
+        Write-Host "   Or ensure the Android debug keystore exists at ~/.android/debug.keystore" -ForegroundColor $cErr
+        exit 1
+    }
+
+    $apksigner = Get-ChildItem "C:\Android\build-tools\*\apksigner.bat" -ErrorAction SilentlyContinue |
+        Sort-Object { [version]($_.FullName -replace '.*build-tools\\', '' -replace '\\.*', '') } |
+        Select-Object -Last 1
+
+    if (-not $apksigner) {
+        Write-Host "[ERROR] apksigner.bat not found under C:\Android\build-tools" -ForegroundColor $cErr
+        exit 1
+    }
+    Info "Keystore: $Keystore"
+    Info "apksigner: $($apksigner.FullName)"
+
+    if (-not (Test-Path $unsignedApk)) {
+        Write-Host "[ERROR] Unsigned APK not found: $unsignedApk" -ForegroundColor $cErr
+        Write-Host "   Gradle did not produce the release APK. Check the build above." -ForegroundColor $cErr
+        exit 1
+    }
+
+    # Sign in-place (apksigner supports output to same file after v2/v3 signature scheme)
+    & $apksigner.FullName sign `
+        --ks $Keystore `
+        --ks-pass "pass:$KeystorePass" `
+        --key-pass "pass:$KeystorePass" `
+        --ks-key-alias $KeyAlias `
+        --out $apkPath `
+        $unsignedApk 2>&1 | ForEach-Object { Write-Host "   $_" -ForegroundColor $cDim }
+
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $apkPath)) {
+        Write-Host "[ERROR] APK signing failed." -ForegroundColor $cErr
+        exit 1
+    }
+
+    # Verify signature
+    $verifyOut = & $apksigner.FullName verify --print-certs $apkPath 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[ERROR] Signed APK verification failed." -ForegroundColor $cErr
+        exit 1
+    }
+    Info "Signed and verified: $apkPath"
+
+    Write-Host "   elapsed: " -NoNewline -ForegroundColor $cDim
+    Write-Host ("{0:N1}s" -f ((Get-Date) - $stepStart).TotalSeconds) -ForegroundColor $cTime
+}
+
 # ---- Summary ----
 $totalElapsed = (Get-Date) - $totalStart
-$apkPath = "$androidDir\app\build\outputs\apk\arm64\debug\app-arm64-debug.apk"
-
 Write-Host "`n" + ("=" * 50) -ForegroundColor $cDim
 Write-Host "BUILD COMPLETE" -ForegroundColor $cOk -NoNewline
 Write-Host "  total time: " -NoNewline -ForegroundColor $cDim

@@ -6,6 +6,15 @@ src-tauri/gen/android/.gradle/
 src-tauri/gen/android/build/
 src-tauri/gen/android/app/build/
 src-tauri/gen/android/local.properties
+# 构建产物副本（每次 build 自动覆盖，不提交）
+src-tauri/gen/android/app/src/main/assets/
+src-tauri/gen/android/app/src/main/jniLibs/
+# APK 产物（用 GitHub Release 附件发布，不进入仓库）
+考公任务清单-*.apk
+*.apk
+# 测试临时产物
+.test/e2e_dump.html
+.test/e2e_mobile_dump.html
 *.msi
 *.exe
 
